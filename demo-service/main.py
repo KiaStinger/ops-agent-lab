@@ -1,0 +1,115 @@
+import logging
+import os
+import time
+import uuid
+
+import httpx
+from fastapi import FastAPI, Response
+from opentelemetry import metrics, trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.exporter.prometheus import PrometheusMetricReader
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from prometheus_client import start_http_server
+from pythonjsonlogger import jsonlogger
+
+SERVICE_NAME = os.getenv("SERVICE_NAME", "demo-service")
+METRICS_PORT = int(os.getenv("METRICS_PORT", "9464"))
+TEMPO_ENDPOINT = os.getenv("TEMPO_ENDPOINT", "http://tempo:4318/v1/traces")
+BACKEND_URL = os.getenv("BACKEND_URL", "http://backend-service:8000")
+BACKEND_TIMEOUT_S = float(os.getenv("BACKEND_TIMEOUT_S", "5"))
+
+# ── Logging ──────────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+_handler = logging.StreamHandler()
+_handler.setFormatter(jsonlogger.JsonFormatter("%(asctime)s %(levelname)s %(message)s"))
+logger.addHandler(_handler)
+logger.setLevel(logging.INFO)
+
+# ── OpenTelemetry ─────────────────────────────────────────────────────────────
+_resource = Resource.create({"service.name": SERVICE_NAME})
+
+# Metrics: OTel SDK → Prometheus exporter (scraped by Prometheus on METRICS_PORT)
+_reader = PrometheusMetricReader()
+metrics.set_meter_provider(MeterProvider(resource=_resource, metric_readers=[_reader]))
+meter = metrics.get_meter(__name__)
+work_counter = meter.create_counter("work_requests_total")
+work_latency = meter.create_histogram("work_duration_ms")
+
+# Traces: OTel SDK → OTLP HTTP → Tempo
+_tracer_provider = TracerProvider(resource=_resource)
+_tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(endpoint=TEMPO_ENDPOINT))
+)
+trace.set_tracer_provider(_tracer_provider)
+tracer = trace.get_tracer(__name__)
+
+# Must be instrumented before the client below is constructed. This is what
+# injects the W3C `traceparent` header into outgoing calls, linking this
+# service's span to the server span backend-service creates.
+HTTPXClientInstrumentor().instrument()
+
+# ── Application ───────────────────────────────────────────────────────────────
+app = FastAPI(title="demo-service", version="1.0.0")
+FastAPIInstrumentor.instrument_app(app)
+
+_client = httpx.Client(timeout=BACKEND_TIMEOUT_S)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    start_http_server(port=METRICS_PORT)
+
+
+@app.on_event("shutdown")
+def _shutdown() -> None:
+    _client.close()
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/work", response_model=None)
+def work():
+    t0 = time.time()
+    request_id = str(uuid.uuid4())[:8]
+
+    with tracer.start_as_current_span("work") as span:
+        trace_id = format(span.get_span_context().trace_id, "032x")
+        payload = None
+
+        try:
+            response = _client.get(f"{BACKEND_URL}/process")
+            status = "ok" if response.status_code == 200 else "error"
+            if status == "ok":
+                payload = response.json()
+        except httpx.HTTPError as exc:
+            # Backend unreachable — distinct from backend returning 500.
+            status = "error"
+            span.set_attribute("backend.error", type(exc).__name__)
+            logger.warning("backend call failed", extra={"trace_id": trace_id})
+
+        duration = round((time.time() - t0) * 1000, 2)
+
+        work_counter.add(1, {"status": status})
+        work_latency.record(duration, {"status": status})
+
+        logger.info(
+            "request handled",
+            extra={
+                "request_id": request_id,
+                "trace_id": trace_id,
+                "status": status,
+                "duration_ms": duration,
+            },
+        )
+
+        if status == "error":
+            return Response(content="boom", status_code=500)
+        return {"status": "ok", "request_id": request_id, "backend": payload}

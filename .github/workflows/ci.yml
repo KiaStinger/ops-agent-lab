@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    paths:
+      - "demo-service/**"
+      - "backend-service/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "demo-service/**"
+      - "backend-service/**"
+      - ".github/workflows/ci.yml"
+
+jobs:
+  lint-and-test:
+    name: Lint and Test (${{ matrix.service }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [demo-service, backend-service]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ matrix.service }}-${{ hashFiles(format('{0}/requirements*.txt', matrix.service)) }}
+          restore-keys: |
+            ${{ runner.os }}-pip-${{ matrix.service }}-
+            ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: ${{ matrix.service }}
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint with ruff
+        working-directory: ${{ matrix.service }}
+        run: ruff check .
+
+      - name: Run tests
+        working-directory: ${{ matrix.service }}
+        run: pytest tests/ -v --tb=short

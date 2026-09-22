@@ -1,0 +1,24 @@
+global:
+  scrape_interval: 5s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - "alerts.yml"
+
+scrape_configs:
+  # Both services export identically-named metrics (work_requests_total,
+  # work_duration_ms). Prometheus attaches a `job` label at scrape time, which is
+  # what keeps them apart — queries MUST filter by job or they sum both services.
+  - job_name: "demo-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["demo-service:9464"]
+
+  - job_name: "backend-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend-service:9465"]
