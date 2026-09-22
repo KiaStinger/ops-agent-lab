@@ -4,7 +4,7 @@ import time
 import uuid
 
 import httpx
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
@@ -55,6 +55,39 @@ HTTPXClientInstrumentor().instrument()
 
 # ── Application ───────────────────────────────────────────────────────────────
 app = FastAPI(title="demo-service", version="1.0.0")
+
+
+@app.middleware("http")
+async def access_log(request: Request, call_next):
+    """One structured access-log line per request — method, path, status, timing.
+
+    This replaces uvicorn's plain-text access log (disabled via --no-access-log
+    in the Dockerfile), which Loki could store but not parse.
+    """
+    started = time.time()
+    request_id = str(uuid.uuid4())[:8]
+    request.state.request_id = request_id
+
+    response = await call_next(request)
+
+    span_context = trace.get_current_span().get_span_context()
+    logger.info(
+        "access",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": round((time.time() - started) * 1000, 2),
+            "remote_addr": request.client.host if request.client else None,
+            "request_id": request_id,
+            "trace_id": format(span_context.trace_id, "032x") if span_context.is_valid else None,
+        },
+    )
+    return response
+
+
+# Registered AFTER the middleware above, which puts OTel's middleware on the
+# outside — so the span is still active when access_log reads the trace_id.
 FastAPIInstrumentor.instrument_app(app)
 
 _client = httpx.Client(timeout=BACKEND_TIMEOUT_S)
@@ -76,9 +109,9 @@ def health() -> dict:
 
 
 @app.get("/work", response_model=None)
-def work():
+def work(request: Request):
     t0 = time.time()
-    request_id = str(uuid.uuid4())[:8]
+    request_id = request.state.request_id
 
     with tracer.start_as_current_span("work") as span:
         trace_id = format(span.get_span_context().trace_id, "032x")
@@ -93,22 +126,15 @@ def work():
             # Backend unreachable — distinct from backend returning 500.
             status = "error"
             span.set_attribute("backend.error", type(exc).__name__)
-            logger.warning("backend call failed", extra={"trace_id": trace_id})
+            logger.warning(
+                "backend call failed",
+                extra={"trace_id": trace_id, "request_id": request_id, "error": type(exc).__name__},
+            )
 
         duration = round((time.time() - t0) * 1000, 2)
 
         work_counter.add(1, {"status": status})
         work_latency.record(duration, {"status": status})
-
-        logger.info(
-            "request handled",
-            extra={
-                "request_id": request_id,
-                "trace_id": trace_id,
-                "status": status,
-                "duration_ms": duration,
-            },
-        )
 
         if status == "error":
             return Response(content="boom", status_code=500)

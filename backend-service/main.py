@@ -2,8 +2,9 @@ import logging
 import os
 import random
 import time
+import uuid
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
@@ -52,8 +53,40 @@ tracer = trace.get_tracer(__name__)
 # ── Application ───────────────────────────────────────────────────────────────
 app = FastAPI(title="backend-service", version="1.0.0")
 
-# Extracts the W3C `traceparent` header sent by demo-service, so the server span
-# created here becomes a CHILD of the caller's span instead of a new root trace.
+
+@app.middleware("http")
+async def access_log(request: Request, call_next):
+    """One structured access-log line per request — method, path, status, timing.
+
+    This replaces uvicorn's plain-text access log (disabled via --no-access-log
+    in the Dockerfile), which Loki could store but not parse.
+    """
+    started = time.time()
+    request_id = str(uuid.uuid4())[:8]
+    request.state.request_id = request_id
+
+    response = await call_next(request)
+
+    span_context = trace.get_current_span().get_span_context()
+    logger.info(
+        "access",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": round((time.time() - started) * 1000, 2),
+            "remote_addr": request.client.host if request.client else None,
+            "request_id": request_id,
+            "trace_id": format(span_context.trace_id, "032x") if span_context.is_valid else None,
+        },
+    )
+    return response
+
+
+# Registered AFTER the middleware above so OTel's middleware sits on the outside.
+# That ordering does two jobs: the span is still active when access_log reads the
+# trace_id, and the W3C `traceparent` header sent by demo-service is extracted
+# first — making this service's server span a CHILD of the caller's span.
 FastAPIInstrumentor.instrument_app(app)
 
 
@@ -84,16 +117,13 @@ def process():
         work_counter.add(1, {"status": status})
         work_latency.record(duration, {"status": status})
 
-        logger.info(
-            "work processed",
-            extra={
-                "trace_id": trace_id,
-                "status": status,
-                "duration_ms": duration,
-                "delay_ms": delay_ms,
-            },
-        )
-
         if is_error:
+            # Only failures get a second line — the access log already covers
+            # the happy path, and duplicating it doubles log volume for nothing.
+            logger.warning(
+                "injected failure",
+                extra={"trace_id": trace_id, "delay_ms": delay_ms},
+            )
             return Response(content="boom", status_code=500)
+
         return {"status": "ok", "delay_ms": delay_ms}

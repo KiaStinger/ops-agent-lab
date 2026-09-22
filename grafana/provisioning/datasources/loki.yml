@@ -9,7 +9,10 @@ datasources:
     jsonData:
       derivedFields:
         - name: TraceID
-          matcherRegex: '"trace_id":"(\w+)"'
+          # \s* is required: python-json-logger emits `"trace_id": "abc"` WITH a
+          # space after the colon. Without it this never matches and the
+          # "View Trace in Tempo" link silently never appears.
+          matcherRegex: '"trace_id":\s*"(\w+)"'
           url: "${__value.raw}"
           datasourceUid: tempo
           urlDisplayLabel: View Trace in Tempo
