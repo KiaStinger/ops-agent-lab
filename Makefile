@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help up down restart ps logs open load chaos calm test lint rebuild clean
 
-SERVICES  := demo-service backend-service
+SERVICES  := backend-service
 GRAFANA   := http://localhost:3000
 EDGE      := http://localhost:8000
 # Requests per second is 1/LOAD_DELAY; override like: make load LOAD_DELAY=0.1
@@ -23,7 +23,7 @@ help:  ## Show this help
 	@printf "  \033[32m%-42s\033[0m %s\n" "http://localhost:9090/alerts" "Alert rules: inactive / pending / firing"
 	@printf "  \033[32m%-42s\033[0m %s\n" "http://localhost:9093"        "AlertManager: alerts that were delivered"
 	@printf "  \033[32m%-42s\033[0m %s\n" "$(EDGE)/docs"                 "Swagger: fire a request by hand"
-	@printf "  \033[32m%-42s\033[0m %s\n" "$(EDGE)/work"                 "The endpoint under test"
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(EDGE)/process"                 "The endpoint under test"
 	@echo ""
 	@echo "  Grafana login: admin / admin"
 	@echo ""
@@ -39,7 +39,7 @@ help:  ## Show this help
 urls:  ## Print just the URLs (also checks which are responding)
 	@for u in "$(GRAFANA)" "http://localhost:9090" "http://localhost:9093" \
 	          "http://localhost:3100/ready" "http://localhost:3200/ready" \
-	          "$(EDGE)/health" "http://localhost:8001/health"; do \
+	          "$(EDGE)/health"; do \
 		if curl -sf -o /dev/null --max-time 2 "$$u"; then s="\033[32mUP  \033[0m"; else s="\033[31mDOWN\033[0m"; fi; \
 		printf "  $$s %s\n" "$$u"; \
 	done
@@ -56,11 +56,11 @@ restart:  ## Restart every service
 ps:  ## Show container health
 	docker compose ps
 
-logs:  ## Follow logs from both application services
-	docker compose logs -f demo-service backend-service
+logs:  ## Follow the service's container logs
+	docker compose logs -f backend-service
 
-tail:  ## Follow the access log FILES in ./logs/
-	@echo "./logs/demo-service/access.log  +  ./logs/backend-service/access.log"
+tail:  ## Follow the access log FILE in ./logs/
+	@echo "./logs/backend-service/access.log"
 	tail -f logs/*/access.log
 
 lsl:  ## Show the access log files and their sizes
@@ -70,8 +70,8 @@ open:  ## Open the overview dashboard in a browser
 	open "$(GRAFANA)/d/demo-overview" 2>/dev/null || xdg-open "$(GRAFANA)/d/demo-overview"
 
 load:  ## Generate continuous traffic until Ctrl-C
-	@echo "Traffic to $(EDGE)/work every $(LOAD_DELAY)s — Ctrl-C to stop"
-	@while true; do curl -s -o /dev/null $(EDGE)/work; sleep $(LOAD_DELAY); done
+	@echo "Traffic to $(EDGE)/process every $(LOAD_DELAY)s — Ctrl-C to stop"
+	@while true; do curl -s -o /dev/null $(EDGE)/process; sleep $(LOAD_DELAY); done
 
 chaos:  ## Stage an incident — raise backend error rate (CHAOS_RATE, default 0.5)
 	ERROR_RATE=$(CHAOS_RATE) docker compose up -d backend-service
@@ -83,7 +83,7 @@ calm:  ## Restore the normal 10% error rate
 
 # Runs in python:3.11-slim because the pinned OTel protobuf build does not
 # import on newer Pythons. This matches the CI environment exactly.
-test:  ## Run both test suites in a Python 3.11 container
+test:  ## Run the test suite in a Python 3.11 container
 	@for s in $(SERVICES); do \
 		echo "=== $$s ==="; \
 		docker run --rm -v "$(PWD)/$$s":/app -w /app python:3.11-slim \
@@ -91,7 +91,7 @@ test:  ## Run both test suites in a Python 3.11 container
 			2>&1 | grep -E "passed|failed|error" | tail -3; \
 	done
 
-lint:  ## Run ruff against both services
+lint:  ## Run ruff against the service
 	@for s in $(SERVICES); do \
 		echo "=== $$s ==="; \
 		docker run --rm -v "$(PWD)/$$s":/app -w /app python:3.11-slim \

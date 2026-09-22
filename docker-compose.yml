@@ -1,34 +1,6 @@
 services:
 
-  # ── Edge service — receives traffic, calls backend-service ───────────────────
-  demo-service:
-    build: ./demo-service
-    restart: unless-stopped
-    environment:
-      - SERVICE_NAME=demo-service
-      - METRICS_PORT=9464
-      - TEMPO_ENDPOINT=http://tempo:4318/v1/traces
-      - BACKEND_URL=http://backend-service:8000
-      - LOG_DIR=/var/log/app
-    volumes:
-      # Makes the access log a real file you can open: ./logs/demo-service/access.log
-      - ./logs/demo-service:/var/log/app
-    ports:
-      - "8000:8000"
-      - "9464:9464"
-    depends_on:
-      tempo:
-        condition: service_healthy
-      backend-service:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-
-  # ── Backend service — where latency and failures actually originate ──────────
+  # ── The application — receives traffic, and is where failures originate ──────
   backend-service:
     build: ./backend-service
     restart: unless-stopped
@@ -46,7 +18,7 @@ services:
       # Makes the access log a real file you can open: ./logs/backend-service/access.log
       - ./logs/backend-service:/var/log/app
     ports:
-      - "8001:8000"
+      - "8000:8000"
       - "9465:9465"
     depends_on:
       tempo:
@@ -70,7 +42,7 @@ services:
     ports:
       - "9090:9090"
     depends_on:
-      demo-service:
+      backend-service:
         condition: service_healthy
       alertmanager:
         condition: service_healthy

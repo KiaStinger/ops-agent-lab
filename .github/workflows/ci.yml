@@ -3,12 +3,10 @@ name: CI
 on:
   push:
     paths:
-      - "demo-service/**"
       - "backend-service/**"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
-      - "demo-service/**"
       - "backend-service/**"
       - ".github/workflows/ci.yml"
 
@@ -20,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [demo-service, backend-service]
+        service: [backend-service]
 
     steps:
       - name: Checkout

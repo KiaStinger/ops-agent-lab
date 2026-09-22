@@ -10,14 +10,8 @@ rule_files:
   - "alerts.yml"
 
 scrape_configs:
-  # Both services export identically-named metrics (work_requests_total,
-  # work_duration_ms). Prometheus attaches a `job` label at scrape time, which is
-  # what keeps them apart — queries MUST filter by job or they sum both services.
-  - job_name: "demo-service"
-    metrics_path: /metrics
-    static_configs:
-      - targets: ["demo-service:9464"]
-
+  # The `job` label is attached here, at scrape time — it is what distinguishes
+  # one service's metrics from another's once there is more than one.
   - job_name: "backend-service"
     metrics_path: /metrics
     static_configs:

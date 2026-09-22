@@ -4,141 +4,111 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An observability lab: two small FastAPI services surrounded by a full metrics + logs + traces stack. The point of the repo is the *wiring between the observability components*, not the application logic — both services exist only to emit signal.
+An observability lab: one deliberately-misbehaving FastAPI service surrounded by a metrics + logs + traces stack. The point of the repo is the *wiring between the observability components*, not the application logic — `backend-service/main.py` exists only to emit signal.
 
-- **`demo-service`** (:8000) is the edge. It receives `/work`, calls the backend over HTTP, and records the user-facing metric. It contains no latency or failure logic of its own.
-- **`backend-service`** (:8001) is where misbehaviour lives: `/process` sleeps a random 20–400 ms and fails ~10% of the time, tunable via the `ERROR_RATE` / `MIN_DELAY_MS` / `MAX_DELAY_MS` env vars in `docker-compose.yml`.
+`backend-service` (:8000) serves `GET /process`, which sleeps a random 20–400 ms and returns 500 with body `boom` on ~10% of requests. It is the only source of failure anywhere in the stack — nothing else breaks, and nothing breaks it. The knobs are `ERROR_RATE`, `MIN_DELAY_MS` and `MAX_DELAY_MS`, overridable from the shell (see `make chaos`).
 
-The split exists so traces have something to show. With a single service a trace is one span and proves nothing; here a trace is a tree across two services, and the "where is the time going" question has a real answer.
+The repo previously had a second service (`demo-service`) in front of it; it was removed deliberately to keep the stack legible. Its history is in git if cross-service tracing is ever wanted back — see "If a second service is added" below, because several things are pre-wired for it.
 
-`PLAN.md` (Russian) is the original phase-by-phase build plan and explains the intent behind each component — it is the best source for *why* a piece exists. Note it is listed in `.gitignore` ("personal planning notes, not for GitHub"), so it is local-only and will never appear in the repo once git is initialized. `README.md` is the portfolio-facing description.
+`PLAN.md` (Russian) is the original build plan and explains the intent behind each component. It is listed in `.gitignore` as personal notes, so it is local-only.
 
 ## Commands
 
-A `Makefile` at the repo root wraps all of the below — `make` with no target lists them, and `make rebuild SVC=<service>` handles the baked-config rebuild described later. The raw commands:
-
-All stack commands run from the repo root; all Python commands run from a service directory.
+A `Makefile` wraps everything — `make` with no target prints the command list plus every URL and what it is for.
 
 ```bash
-# Bring up the whole stack (7 services)
-docker compose up --build -d
-
-# Rebuild ONE service after editing its config — see "Configs are baked in" below
-docker compose up -d --build prometheus
-
-docker compose logs -f demo-service
-docker compose down             # no named volumes exist — this destroys all Loki/Tempo data
-
-# Generate traffic
-curl http://localhost:8000/work
-for i in $(seq 1 200); do curl -s http://localhost:8000/work > /dev/null; done
+make up            # build and start all 7 containers
+make load          # continuous traffic (LOAD_DELAY=0.1 for ~10 rps)
+make chaos / calm  # raise the error rate to 50% and back — stage an incident on demand
+make open          # open the overview dashboard
+make urls          # print every URL and whether it responds
+make test / lint   # both run in a python:3.11-slim container
+make rebuild SVC=prometheus   # REQUIRED after editing any service config — see below
+make down          # stop everything
 ```
 
-```bash
-cd demo-service                 # or: cd backend-service — same commands, each is self-contained
-
-pip install -r requirements.txt -r requirements-dev.txt
-ruff check .                    # ruff.toml lives per-service, not at repo root
-pytest tests/ -v --tb=short
-pytest tests/test_main.py::test_work_propagates_backend_failure -v    # single test
-
-uvicorn main:app --reload       # local run; span export to `tempo` will fail noisily (harmless)
-```
-
-**Python 3.11 is required, not merely recommended.** The pinned `opentelemetry-exporter-otlp-proto-http` pulls in a protobuf build that fails to import on Python 3.14 (`TypeError: Metaclasses with custom tp_new are not supported`). If the host has no 3.11, run the suite in a container instead — this matches the CI environment exactly:
-
-```bash
-docker run --rm -v "$PWD/demo-service":/app -w /app python:3.11-slim \
-  sh -c "pip install -q -r requirements.txt -r requirements-dev.txt && pytest tests/ -q"
-```
+**Python 3.11 is required, not merely recommended.** The pinned `opentelemetry-exporter-otlp-proto-http` pulls in a protobuf build that fails to import on Python 3.14 (`TypeError: Metaclasses with custom tp_new are not supported`). `make test` and `make lint` therefore run in a container, which also matches CI exactly. Running pytest on a host 3.14 will not work.
 
 Unit tests print a wall of `ConnectionError ... port 4318` at teardown — that is the span exporter failing to reach Tempo, not a test failure. Grep for the `N passed` line.
-
-Service endpoints: Grafana `:3000` (admin/admin), Prometheus `:9090`, AlertManager `:9093`, Loki `:3100`, Tempo `:3200`, demo-service `:8000` (app) / `:9464` (metrics), backend-service `:8001` (app) / `:9465` (metrics).
 
 ## Architecture — the parts that span multiple files
 
 ### Configs are baked into images, not bind-mounted
 
-Every infra service (`prometheus/`, `loki/`, `promtail/`, `tempo/`, `alertmanager/`, `grafana/`) is its own build context with a 3-line Dockerfile that `COPY`s its YAML into the image. This was a deliberate choice to avoid Docker Desktop file-sharing issues.
+Every infra service (`prometheus/`, `loki/`, `promtail/`, `tempo/`, `alertmanager/`, `grafana/`) is its own build context with a short Dockerfile that `COPY`s its YAML into the image. This was a deliberate choice to avoid Docker Desktop file-sharing issues.
 
-**Consequence:** editing a YAML and running `docker compose restart <svc>` does nothing. You must `docker compose up -d --build <svc>`. This is the most common way to lose time in this repo.
+**Consequence:** editing a YAML and running `docker compose restart <svc>` does nothing. Use `make rebuild SVC=<svc>`. This is the most common way to lose time in this repo.
 
-### The `trace_id` correlation chain
+### Cross-references that fail silently
 
-This is the repo's centerpiece and it spans four files. Breaking any link fails *silently* — Grafana just stops showing the jump link.
+Three separate bugs in this repo's history were all the same shape: one config file naming something in another, with nothing validating the link. None of them errored — the feature just quietly did not exist. Check these when something is mysteriously empty:
 
-1. `demo-service/main.py` reads the active span's trace ID and puts it in the log record's `extra` as `trace_id`; `python-json-logger` serializes it to stdout as `"trace_id":"<32 hex>"`.
-2. `promtail/promtail.yml` scrapes container stdout via the Docker socket (`docker_sd_configs`), relabels container name → `container`, and pushes to Loki.
-3. `grafana/provisioning/datasources/loki.yml` defines a `derivedFields` entry with `matcherRegex: '"trace_id":"(\w+)"'` pointing at `datasourceUid: tempo`.
-4. `grafana/provisioning/datasources/tempo.yml` defines the reverse direction via `tracesToLogsV2` → `datasourceUid: loki`.
+| Reference | Where | Fails as |
+|---|---|---|
+| `matcherRegex: '"trace_id":\s*"(\w+)"'` | `grafana/provisioning/datasources/loki.yml` | No "View Trace in Tempo" link on log lines. The `\s*` is mandatory: python-json-logger emits `"trace_id": "…"` **with a space**. |
+| `uid: prometheus` | `grafana/provisioning/datasources/prometheus.yml` | Service map panel errors with "Datasource prometheus was not found". `tempo.yml` references Prometheus by this uid; without it Grafana assigns a random one. |
+| tag `ops-agent-lab` | both `grafana/dashboards/*.json` | The "Dashboards" dropdown in each dashboard's link bar goes empty. A new dashboard must carry the tag. |
 
-The datasource `uid: loki` / `uid: tempo` values are hardcoded cross-references between those two files. Renaming the log field, changing the log formatter, or changing a uid breaks the link.
+### The service map is generated, not drawn
 
-### Trace context propagation across the HTTP boundary
+`tempo/tempo.yml` runs a `metrics_generator` with the `service-graphs` and `span-metrics` processors. It derives `traces_service_graph_*` and `traces_spanmetrics_*` from spans and remote-writes them to Prometheus, which needs `--web.enable-remote-write-receiver` in its `command:` to accept them. The `nodeGraph` panel at the top of the overview dashboard then queries Tempo with `queryType: serviceMap`.
 
-The thing that makes one trace out of two services is the W3C `traceparent` header, and it is carried by two instrumentation calls that look like boilerplate but are not:
+Nothing hand-draws the topology; it is inferred from traces. With one service the map is `user → backend-service`, which is thin — the map earns its keep when there is more than one node.
 
-- `demo-service/main.py` calls `HTTPXClientInstrumentor().instrument()` **before** constructing `_client`. This patches httpx to inject `traceparent` into outgoing requests. Instrument after the client is built and the header silently stops being sent.
-- `backend-service/main.py` calls `FastAPIInstrumentor.instrument_app(app)`, which extracts that header and makes its server span a child of the caller's span.
-
-Break either one and nothing errors — you simply get two disconnected single-service traces instead of one tree. Verify with:
+Verify the pipeline end to end:
 
 ```bash
-TID=$(docker compose logs demo-service --no-log-prefix | grep '"message": "request handled"' | tail -1 \
-      | python3 -c "import json,sys; print(json.load(sys.stdin)['trace_id'])")
-curl -s "http://localhost:3200/api/traces/$TID" | python3 -m json.tool | grep -c spanId
+curl -s 'http://localhost:9090/api/v1/query?query=traces_service_graph_request_total'
 ```
 
-A healthy trace is 9 spans across 2 services: `GET /work` (server) → `work` → `GET` (client) → `GET /process` (server) → `process`.
+Empty result means the generator, the remote-write flag, or the traffic is missing — in that order of likelihood.
 
-### Both services export the SAME metric names — the `job` label separates them
+### Structured access log, one line per request
 
-`demo-service` and `backend-service` both define `work_requests_total` and `work_duration_ms`. They are told apart only by the `job` label Prometheus attaches at scrape time (`prometheus/prometheus.yml` defines one job per service).
+An `@app.middleware("http")` in `main.py` emits a single JSON line per request: `method`, `path`, `status_code`, `duration_ms`, `remote_addr`, `request_id`, `trace_id`. Uvicorn's own plain-text access log is disabled with `--no-access-log` in the Dockerfile — leaving it on doubled every request with a line `| json` could not parse.
 
-**Every query must filter by job.** A bare `sum(work_requests_total)` returns roughly double the real traffic, because each request is counted once at the edge and once at the backend. All 19 metric references in `grafana/dashboards/*.json` and the rules in `prometheus/alerts.yml` are pinned to `job="demo-service"` — the edge is what users actually experience. Any new panel or rule must do the same.
+**Middleware order matters and is load-bearing.** The access-log middleware is registered *before* `FastAPIInstrumentor.instrument_app(app)`. Starlette makes the last-registered middleware outermost, so this ordering puts OTel on the outside, which means the span is still active when the middleware reads `trace_id`. Swap the two lines and `trace_id` silently becomes `None`.
+
+The same line goes to two destinations: stdout (→ Promtail → Loki → Grafana) and `./logs/backend-service/access.log` on the host, via a `RotatingFileHandler` capped at 5 MB × 4 generations. The file exists so a human can `tail` it; the stdout copy is what the observability stack consumes. Note this duplication is a deliberate teaching aid, not standard practice — in containers, stdout alone is the 12-factor answer.
 
 ### Metric names: OTel side vs Prometheus side
 
-`main.py` creates OTel instruments `work_requests_total` (counter) and `work_duration_ms` (histogram). The `PrometheusMetricReader` translates these; the histogram becomes `work_duration_ms_bucket` / `_sum` / `_count` in PromQL. Everything downstream — `prometheus/alerts.yml`, `grafana/dashboards/overview.json`, `grafana/dashboards/slo.json` — queries the **Prometheus-side** names. Renaming an instrument in `main.py` requires updating all three.
+`main.py` creates OTel instruments `work_requests_total` (counter) and `work_duration_ms` (histogram). The `PrometheusMetricReader` translates these; the histogram becomes `work_duration_ms_bucket` / `_sum` / `_count` in PromQL. Everything downstream — `prometheus/alerts.yml`, `grafana/dashboards/*.json` — queries the **Prometheus-side** names.
 
-Metrics are served by a *separate* `prometheus_client.start_http_server`, not by the FastAPI app — port 9464 for demo-service, 9465 for backend-service, while both apps listen on 8000 inside their container. Prometheus scrapes both every 5s.
+Every query is pinned to `job="backend-service"`. That label is attached by Prometheus at scrape time, not by the app. Keeping the filter is what makes adding a second service a non-event rather than a day of debugging double-counted graphs.
 
-### Dashboard link bar and tags
-
-Both dashboards carry a top-level `links` array (external links to Prometheus, alerts, AlertManager, Loki Explore, Swagger) plus a `type: "dashboards"` entry that resolves by the shared tag `ops-agent-lab`. That tag is what makes the two dashboards cross-link; removing it from either one silently empties that dropdown. A new dashboard should carry the same tag.
-
-Because dashboards are baked into the Grafana image, editing `links` requires `make rebuild SVC=grafana` — a restart will not pick it up.
+Metrics are served by a *separate* `prometheus_client.start_http_server` on port 9465, not by the FastAPI app on 8000.
 
 ### Dashboards rely on Prometheus being the *default* datasource
 
-`overview.json` and `slo.json` contain no datasource `uid` references — the only uids in those files are the dashboards' own (`demo-overview`, `demo-slo`). Their panels resolve to whatever Grafana considers default, which works only because `grafana/provisioning/datasources/prometheus.yml` sets `isDefault: true`. Removing that flag, or adding another default datasource, silently empties every panel. (Loki and Tempo, by contrast, are reached through Explore and the derived-field links, so they do need their explicit uids.)
+`overview.json` and `slo.json` reference no datasource uid for their PromQL panels — they resolve to whatever Grafana considers default, which works only because `prometheus.yml` sets `isDefault: true`. Removing that flag, or adding another default, silently empties every panel. (The service map panel is the exception: it names Tempo explicitly.)
 
 ### State is ephemeral
 
-Neither `loki.yml` nor `tempo.yml` uses external storage — both write to a local filesystem path (`/loki/chunks`, `/var/tempo/blocks`) and `docker-compose.yml` declares **no named volumes at all**. Everything lives in the container writable layer, so any `docker compose down` (or a rebuild) wipes all historical logs and traces. This is fine for a demo but means you cannot investigate anything from before the last restart.
+Neither `loki.yml` nor `tempo.yml` uses external storage, and `docker-compose.yml` declares **no named volumes**. Everything lives in the container writable layer, so any `docker compose down` or rebuild wipes all historical metrics, logs and traces. Rebuilding Prometheus mid-session resets the graphs — expect a gap.
 
 ### AlertManager is a black hole by design
 
-`alertmanager/alertmanager.yml` routes everything to a receiver named `logs` that has **no notifier configured** — just a bare `- name: logs`. Alerts fire and are visible in the `:9093` UI and at `:9090/alerts`, but nothing is ever sent anywhere. Adding real notifications means adding a config block to that receiver. Also note `prometheus/alerts.yml` has only three rules; the error-budget burn-rate alert described in `PLAN.md` Phase 6 was never implemented (the burn rate exists only as an SLO dashboard panel).
+`alertmanager/alertmanager.yml` routes everything to a receiver named `logs` with **no notifier configured**. Alerts fire and are visible at `:9090/alerts` and `:9093`, but nothing is ever sent anywhere.
 
-### Startup ordering
-
-`docker-compose.yml` chains `depends_on: condition: service_healthy`: tempo → backend-service → demo-service → (demo-service + alertmanager) → prometheus → grafana. Every service has a healthcheck. A misconfigured service that never reports healthy will block everything downstream from starting — check `docker compose ps` for `(unhealthy)` before debugging further.
+Rules live in `prometheus/alerts.yml`, not in AlertManager — Prometheus decides *whether* something is wrong, AlertManager decides *who hears about it*. Three rules: `HighErrorRate` (>5% for 1m), `HighLatency` (p99 >350ms for 2m), `ServiceDown` (target unreachable 30s). The burn-rate alert described in `PLAN.md` Phase 6 was never implemented; burn rate exists only as an SLO dashboard panel.
 
 ### Deliberate failure injection
 
-`backend-service`'s `/process` sleeps 20–400 ms at random and returns 500 with body `boom` on ~10% of requests. This is the data source for every dashboard and alert — do not "fix" it. `demo-service` adds no failures of its own; it mirrors whatever the backend returned, and also maps an unreachable backend (`httpx.HTTPError`) to the same 500/`boom` response.
+Do not "fix" the 10% error rate or the random sleep — they are the data source for every dashboard and alert.
 
-Tests are deterministic rather than probabilistic, in both services:
+Tests are deterministic rather than probabilistic: `ERROR_RATE` is read from a module global on every call, so `monkeypatch.setattr(main, "ERROR_RATE", 1.0)` forces the failure path, and the test env sets `ERROR_RATE=0` for the success path. Tests also patch `prometheus_client.start_http_server` before importing `main` (importing it otherwise binds the real metrics port), and set env vars before the import, because `main.py` reads them at module scope.
 
-- `backend-service` reads `ERROR_RATE` into a module global that `/process` consults on every call, so `monkeypatch.setattr(main, "ERROR_RATE", 1.0)` forces the failure path. The test env sets `ERROR_RATE=0` for the success path.
-- `demo-service` never touches the network in tests: `_stub()` patches `main._client.get` to return a canned `httpx.Response` or raise `httpx.ConnectError`.
+## If a second service is added
 
-Both suites patch `prometheus_client.start_http_server` before importing `main` (importing it otherwise binds the real metrics port), and both set env vars before the import, because `main.py` reads them at module scope.
+The stack is already shaped for it, and these are the points that matter:
+
+- `prometheus/prometheus.yml` gets a second `job_name`; the `job` label separates the two services' identically-named metrics. Every existing query already filters by job, so nothing breaks.
+- The caller needs `HTTPXClientInstrumentor().instrument()` **before** its client is constructed (injects `traceparent`), and the callee needs `FastAPIInstrumentor.instrument_app(app)` (extracts it). Get either wrong and you get two disconnected single-service traces instead of one tree — silently.
+- CI and CD run a `matrix` over `SERVICES`; add one line to each.
+- The service map will grow the new node by itself, with no config change.
 
 ## Current state
 
-- CI and CD both run a `matrix` over `[demo-service, backend-service]`, so adding a third service means adding one line to each matrix, not copying a job.
-- Telemetry bootstrap (~35 lines of logging + OTel setup) is **duplicated** between the two `main.py` files rather than shared. This is deliberate: each service is its own Docker build context, so sharing would require moving the build context to the repo root. Keep them in sync by hand.
-- Unfinished roadmap items: burn-rate alert (exists only as an SLO dashboard panel), exemplars for metric→trace jumps, named volumes, Helm chart, ArgoCD GitOps, minikube deployment.
+- Telemetry bootstrap in `main.py` (~35 lines of logging + OTel setup) was duplicated when there were two services. With one service the duplication is gone, but keep it in mind before adding another.
+- Unfinished: burn-rate alert, exemplars (metric → trace jumps), named volumes, Helm chart, ArgoCD, minikube.

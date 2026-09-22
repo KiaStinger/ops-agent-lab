@@ -104,7 +104,7 @@
       },
       "targets": [
         {
-          "expr": "rate(work_requests_total{job=\"demo-service\"}[1m])",
+          "expr": "rate(work_requests_total{job=\"backend-service\"}[1m])",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -130,7 +130,7 @@
       },
       "targets": [
         {
-          "expr": "100 * rate(work_requests_total{job=\"demo-service\",status=\"error\"}[1m]) / rate(work_requests_total{job=\"demo-service\"}[1m])",
+          "expr": "100 * rate(work_requests_total{job=\"backend-service\",status=\"error\"}[1m]) / rate(work_requests_total{job=\"backend-service\"}[1m])",
           "legendFormat": "error %",
           "refId": "A"
         }
@@ -174,17 +174,17 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, rate(work_duration_ms_bucket{job=\"demo-service\"}[1m]))",
+          "expr": "histogram_quantile(0.50, rate(work_duration_ms_bucket{job=\"backend-service\"}[1m]))",
           "legendFormat": "p50",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, rate(work_duration_ms_bucket{job=\"demo-service\"}[1m]))",
+          "expr": "histogram_quantile(0.95, rate(work_duration_ms_bucket{job=\"backend-service\"}[1m]))",
           "legendFormat": "p95",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.99, rate(work_duration_ms_bucket{job=\"demo-service\"}[1m]))",
+          "expr": "histogram_quantile(0.99, rate(work_duration_ms_bucket{job=\"backend-service\"}[1m]))",
           "legendFormat": "p99",
           "refId": "C"
         }
@@ -210,7 +210,7 @@
       },
       "targets": [
         {
-          "expr": "sum(work_requests_total{job=\"demo-service\"})",
+          "expr": "sum(work_requests_total{job=\"backend-service\"})",
           "refId": "A"
         }
       ],
@@ -235,7 +235,7 @@
       },
       "targets": [
         {
-          "expr": "sum(work_requests_total{job=\"demo-service\",status=\"error\"})",
+          "expr": "sum(work_requests_total{job=\"backend-service\",status=\"error\"})",
           "refId": "A"
         }
       ],
@@ -273,7 +273,7 @@
       },
       "targets": [
         {
-          "expr": "rate(work_duration_ms_sum{job=\"demo-service\"}[1m]) / rate(work_duration_ms_count{job=\"demo-service\"}[1m])",
+          "expr": "rate(work_duration_ms_sum{job=\"backend-service\"}[1m]) / rate(work_duration_ms_count{job=\"backend-service\"}[1m])",
           "refId": "A"
         }
       ],

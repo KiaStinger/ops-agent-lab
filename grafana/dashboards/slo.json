@@ -71,7 +71,7 @@
       "gridPos": { "x": 0, "y": 0, "w": 6, "h": 8 },
       "targets": [
         {
-          "expr": "sum(rate(work_requests_total{job=\"demo-service\",status=\"ok\"}[1h])) / sum(rate(work_requests_total{job=\"demo-service\"}[1h]))",
+          "expr": "sum(rate(work_requests_total{job=\"backend-service\",status=\"ok\"}[1h])) / sum(rate(work_requests_total{job=\"backend-service\"}[1h]))",
           "refId": "A"
         }
       ],
@@ -104,7 +104,7 @@
       "gridPos": { "x": 6, "y": 0, "w": 6, "h": 8 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, rate(work_duration_ms_bucket{job=\"demo-service\"}[1h]))",
+          "expr": "histogram_quantile(0.95, rate(work_duration_ms_bucket{job=\"backend-service\"}[1h]))",
           "refId": "A"
         }
       ],
@@ -137,7 +137,7 @@
       "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
       "targets": [
         {
-          "expr": "100 * (1 - (rate(work_requests_total{job=\"demo-service\",status=\"error\"}[1h]) / rate(work_requests_total{job=\"demo-service\"}[1h])) / 0.01)",
+          "expr": "100 * (1 - (rate(work_requests_total{job=\"backend-service\",status=\"error\"}[1h]) / rate(work_requests_total{job=\"backend-service\"}[1h])) / 0.01)",
           "legendFormat": "error budget %",
           "refId": "A"
         }
@@ -168,7 +168,7 @@
       "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
       "targets": [
         {
-          "expr": "rate(work_requests_total{job=\"demo-service\",status=\"error\"}[5m]) / rate(work_requests_total{job=\"demo-service\"}[5m]) / 0.01",
+          "expr": "rate(work_requests_total{job=\"backend-service\",status=\"error\"}[5m]) / rate(work_requests_total{job=\"backend-service\"}[5m]) / 0.01",
           "legendFormat": "burn rate",
           "refId": "A"
         }
@@ -197,7 +197,7 @@
       "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
       "targets": [
         {
-          "expr": "sum(rate(work_requests_total{job=\"demo-service\",status=\"ok\"}[5m])) / sum(rate(work_requests_total{job=\"demo-service\"}[5m]))",
+          "expr": "sum(rate(work_requests_total{job=\"backend-service\",status=\"ok\"}[5m])) / sum(rate(work_requests_total{job=\"backend-service\"}[5m]))",
           "legendFormat": "availability",
           "refId": "A"
         }

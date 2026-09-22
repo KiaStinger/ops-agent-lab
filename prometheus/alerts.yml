@@ -1,46 +1,36 @@
 groups:
-  - name: demo-service
+  - name: backend-service
     rules:
-      # Alerts are pinned to job="demo-service": the edge is what users actually
-      # experience. Without the job label these would sum both services.
+      # Every rule is pinned to job="backend-service". The job label is what
+      # would keep these separate from a second service's metrics, which share
+      # the same metric names.
       - alert: HighErrorRate
         expr: |
-          rate(work_requests_total{job="demo-service",status="error"}[1m])
+          rate(work_requests_total{job="backend-service",status="error"}[1m])
           /
-          rate(work_requests_total{job="demo-service"}[1m]) > 0.05
+          rate(work_requests_total{job="backend-service"}[1m]) > 0.05
         for: 1m
         labels:
           severity: warning
         annotations:
-          summary: "High error rate on demo-service"
+          summary: "High error rate on backend-service"
           description: "Error rate is {{ humanizePercentage $value }} (threshold 5%)"
 
       - alert: HighLatency
         expr: |
-          histogram_quantile(0.99, rate(work_duration_ms_bucket{job="demo-service"}[2m])) > 350
+          histogram_quantile(0.99, rate(work_duration_ms_bucket{job="backend-service"}[2m])) > 350
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: "High p99 latency on demo-service"
+          summary: "High p99 latency on backend-service"
           description: "p99 latency is {{ humanize $value }}ms (threshold 350ms)"
 
       - alert: ServiceDown
-        expr: up{job="demo-service"} == 0
-        for: 30s
-        labels:
-          severity: critical
-        annotations:
-          summary: "demo-service is down"
-          description: "demo-service has been unreachable for more than 30 seconds"
-
-  - name: backend-service
-    rules:
-      - alert: BackendDown
         expr: up{job="backend-service"} == 0
         for: 30s
         labels:
           severity: critical
         annotations:
           summary: "backend-service is down"
-          description: "backend-service has been unreachable for more than 30 seconds — demo-service will fail every request"
+          description: "backend-service has been unreachable for more than 30 seconds"
