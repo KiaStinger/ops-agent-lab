@@ -15,7 +15,9 @@ The split exists so traces have something to show. With a single service a trace
 
 ## Commands
 
-All stack commands run from the repo root; all Python commands run from `demo-service/`.
+A `Makefile` at the repo root wraps all of the below — `make` with no target lists them, and `make rebuild SVC=<service>` handles the baked-config rebuild described later. The raw commands:
+
+All stack commands run from the repo root; all Python commands run from a service directory.
 
 ```bash
 # Bring up the whole stack (7 services)
@@ -101,6 +103,12 @@ A healthy trace is 9 spans across 2 services: `GET /work` (server) → `work` �
 `main.py` creates OTel instruments `work_requests_total` (counter) and `work_duration_ms` (histogram). The `PrometheusMetricReader` translates these; the histogram becomes `work_duration_ms_bucket` / `_sum` / `_count` in PromQL. Everything downstream — `prometheus/alerts.yml`, `grafana/dashboards/overview.json`, `grafana/dashboards/slo.json` — queries the **Prometheus-side** names. Renaming an instrument in `main.py` requires updating all three.
 
 Metrics are served by a *separate* `prometheus_client.start_http_server`, not by the FastAPI app — port 9464 for demo-service, 9465 for backend-service, while both apps listen on 8000 inside their container. Prometheus scrapes both every 5s.
+
+### Dashboard link bar and tags
+
+Both dashboards carry a top-level `links` array (external links to Prometheus, alerts, AlertManager, Loki Explore, Swagger) plus a `type: "dashboards"` entry that resolves by the shared tag `ops-agent-lab`. That tag is what makes the two dashboards cross-link; removing it from either one silently empties that dropdown. A new dashboard should carry the same tag.
+
+Because dashboards are baked into the Grafana image, editing `links` requires `make rebuild SVC=grafana` — a restart will not pick it up.
 
 ### Dashboards rely on Prometheus being the *default* datasource
 

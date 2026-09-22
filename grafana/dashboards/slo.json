@@ -1,6 +1,63 @@
 {
   "title": "SLO Dashboard",
   "uid": "demo-slo",
+  "tags": [
+    "ops-agent-lab",
+    "slo"
+  ],
+  "links": [
+    {
+      "title": "Prometheus",
+      "type": "link",
+      "icon": "external link",
+      "url": "http://localhost:9090",
+      "tooltip": "Raw PromQL + rule state",
+      "targetBlank": true
+    },
+    {
+      "title": "Alerts",
+      "type": "link",
+      "icon": "external link",
+      "url": "http://localhost:9090/alerts",
+      "tooltip": "Firing / pending rules",
+      "targetBlank": true
+    },
+    {
+      "title": "AlertManager",
+      "type": "link",
+      "icon": "external link",
+      "url": "http://localhost:9093",
+      "tooltip": "Routed alerts",
+      "targetBlank": true
+    },
+    {
+      "title": "Explore logs",
+      "type": "link",
+      "icon": "external link",
+      "url": "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D",
+      "tooltip": "Loki — search by trace_id",
+      "targetBlank": true
+    },
+    {
+      "title": "Swagger",
+      "type": "link",
+      "icon": "external link",
+      "url": "http://localhost:8000/docs",
+      "tooltip": "Fire /work by hand",
+      "targetBlank": true
+    },
+    {
+      "title": "Dashboards",
+      "type": "dashboards",
+      "icon": "dashboard",
+      "tags": [
+        "ops-agent-lab"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
   "schemaVersion": 38,
   "version": 1,
   "refresh": "30s",

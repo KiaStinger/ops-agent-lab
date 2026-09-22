@@ -118,6 +118,19 @@ docker compose up --build -d
 All services include healthchecks and `restart: unless-stopped`.  
 Grafana opens with datasources and dashboards already configured — no manual setup needed.
 
+A `Makefile` wraps the common operations — run `make` with no arguments to list them:
+
+| Command | What it does |
+|---------|--------------|
+| `make up` / `make down` | Start / stop the stack |
+| `make open` | Open the overview dashboard |
+| `make load` | Continuous traffic until Ctrl-C |
+| `make chaos` / `make calm` | Raise the backend error rate to 50% and back — stage an incident on demand |
+| `make test` / `make lint` | Run both suites in a Python 3.11 container |
+| `make rebuild SVC=prometheus` | Rebuild one service after editing its config |
+
+Every dashboard also carries a link bar (top right) to Prometheus, alert state, AlertManager, Loki Explore and Swagger, so Grafana works as the single entry point rather than a set of ports to memorise.
+
 | Service | URL | Notes |
 |---------|-----|-------|
 | Grafana | http://localhost:3000 | `admin` / `admin` (local dev only) |

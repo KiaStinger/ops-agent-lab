@@ -32,9 +32,11 @@ services:
       - SERVICE_NAME=backend-service
       - METRICS_PORT=9465
       - TEMPO_ENDPOINT=http://tempo:4318/v1/traces
-      - ERROR_RATE=0.1
-      - MIN_DELAY_MS=20
-      - MAX_DELAY_MS=400
+      # Overridable from the shell so an incident can be staged on demand:
+      #   ERROR_RATE=0.5 docker compose up -d backend-service   (or: make chaos)
+      - ERROR_RATE=${ERROR_RATE:-0.1}
+      - MIN_DELAY_MS=${MIN_DELAY_MS:-20}
+      - MAX_DELAY_MS=${MAX_DELAY_MS:-400}
     ports:
       - "8001:8000"
       - "9465:9465"
