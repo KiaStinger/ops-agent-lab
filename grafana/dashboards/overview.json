@@ -104,7 +104,7 @@
       },
       "targets": [
         {
-          "expr": "100 * rate(work_requests_total{job=\"backend-service\",status=\"error\"}[1m]) / rate(work_requests_total{job=\"backend-service\"}[1m])",
+          "expr": "100 * sum(rate(work_requests_total{job=\"backend-service\",status=\"error\"}[1m])) / sum(rate(work_requests_total{job=\"backend-service\"}[1m]))",
           "legendFormat": "error %",
           "refId": "A"
         }
@@ -148,17 +148,17 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, rate(work_duration_ms_bucket{job=\"backend-service\"}[1m]))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(work_duration_ms_bucket{job=\"backend-service\"}[1m])))",
           "legendFormat": "p50",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, rate(work_duration_ms_bucket{job=\"backend-service\"}[1m]))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(work_duration_ms_bucket{job=\"backend-service\"}[1m])))",
           "legendFormat": "p95",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.99, rate(work_duration_ms_bucket{job=\"backend-service\"}[1m]))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(work_duration_ms_bucket{job=\"backend-service\"}[1m])))",
           "legendFormat": "p99",
           "refId": "C"
         }
@@ -247,7 +247,7 @@
       },
       "targets": [
         {
-          "expr": "rate(work_duration_ms_sum{job=\"backend-service\"}[1m]) / rate(work_duration_ms_count{job=\"backend-service\"}[1m])",
+          "expr": "sum(rate(work_duration_ms_sum{job=\"backend-service\"}[1m])) / sum(rate(work_duration_ms_count{job=\"backend-service\"}[1m]))",
           "refId": "A"
         }
       ],

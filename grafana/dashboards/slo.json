@@ -61,14 +61,22 @@
   "schemaVersion": 38,
   "version": 1,
   "refresh": "30s",
-  "time": { "from": "now-1h", "to": "now" },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
   "panels": [
     {
       "id": 1,
       "title": "Availability SLI (last 1h)",
       "description": "SLO target: 99%. Percentage of requests that succeeded.",
       "type": "gauge",
-      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 8 },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
       "targets": [
         {
           "expr": "sum(rate(work_requests_total{job=\"backend-service\",status=\"ok\"}[1h])) / sum(rate(work_requests_total{job=\"backend-service\"}[1h]))",
@@ -83,15 +91,28 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
-              { "color": "yellow", "value": 0.95 },
-              { "color": "green", "value": 0.99 }
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.95
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
             ]
           }
         }
       },
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
         "showThresholdLabels": true,
         "showThresholdMarkers": true
       }
@@ -101,10 +122,15 @@
       "title": "Latency SLI — p95 (last 1h)",
       "description": "SLO target: p95 < 300ms.",
       "type": "gauge",
-      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 8 },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, rate(work_duration_ms_bucket{job=\"backend-service\"}[1h]))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(work_duration_ms_bucket{job=\"backend-service\"}[1h])))",
           "refId": "A"
         }
       ],
@@ -116,15 +142,28 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 250 },
-              { "color": "red", "value": 300 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 250
+              },
+              {
+                "color": "red",
+                "value": 300
+              }
             ]
           }
         }
       },
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
         "showThresholdLabels": true,
         "showThresholdMarkers": true
       }
@@ -134,10 +173,15 @@
       "title": "Error Budget Remaining (%)",
       "description": "How much of the 1% monthly error budget is still available. Budget = 1 - SLO = 1%.",
       "type": "timeseries",
-      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
         {
-          "expr": "100 * (1 - (rate(work_requests_total{job=\"backend-service\",status=\"error\"}[1h]) / rate(work_requests_total{job=\"backend-service\"}[1h])) / 0.01)",
+          "expr": "100 * (1 - (sum(rate(work_requests_total{job=\"backend-service\",status=\"error\"}[1h])) / sum(rate(work_requests_total{job=\"backend-service\"}[1h]))) / 0.01)",
           "legendFormat": "error budget %",
           "refId": "A"
         }
@@ -147,16 +191,29 @@
           "unit": "percent",
           "min": 0,
           "max": 100,
-          "color": { "mode": "thresholds" },
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
-              { "color": "yellow", "value": 25 },
-              { "color": "green", "value": 50 }
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 25
+              },
+              {
+                "color": "green",
+                "value": 50
+              }
             ]
           },
-          "custom": { "fillOpacity": 20 }
+          "custom": {
+            "fillOpacity": 20
+          }
         }
       }
     },
@@ -165,10 +222,15 @@
       "title": "Burn Rate",
       "description": "How fast the error budget is being consumed. Burn rate > 1 means faster than expected. > 14.4 = critical (exhausts monthly budget in 2 days).",
       "type": "timeseries",
-      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
         {
-          "expr": "rate(work_requests_total{job=\"backend-service\",status=\"error\"}[5m]) / rate(work_requests_total{job=\"backend-service\"}[5m]) / 0.01",
+          "expr": "sum(rate(work_requests_total{job=\"backend-service\",status=\"error\"}[5m])) / sum(rate(work_requests_total{job=\"backend-service\"}[5m])) / 0.01",
           "legendFormat": "burn rate",
           "refId": "A"
         }
@@ -179,13 +241,24 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 1 },
-              { "color": "red", "value": 14.4 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 14.4
+              }
             ]
           },
           "custom": {
-            "thresholdsStyle": { "mode": "dashed" }
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
           }
         }
       }
@@ -194,7 +267,12 @@
       "id": 5,
       "title": "Availability over time",
       "type": "timeseries",
-      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
         {
           "expr": "sum(rate(work_requests_total{job=\"backend-service\",status=\"ok\"}[5m])) / sum(rate(work_requests_total{job=\"backend-service\"}[5m]))",
@@ -210,13 +288,21 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
-              { "color": "green", "value": 0.99 }
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
             ]
           },
           "custom": {
             "fillOpacity": 15,
-            "thresholdsStyle": { "mode": "dashed" }
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
           }
         }
       }

@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request, Response
 from opentelemetry import metrics
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.view import ExplicitBucketHistogramAggregation, View
 from opentelemetry.sdk.resources import Resource
 from prometheus_client import start_http_server
 from pythonjsonlogger import jsonlogger
@@ -49,7 +50,30 @@ if LOG_DIR:
 # OTel SDK → Prometheus exporter, scraped by Prometheus on METRICS_PORT.
 _resource = Resource.create({"service.name": SERVICE_NAME})
 _reader = PrometheusMetricReader()
-metrics.set_meter_provider(MeterProvider(resource=_resource, metric_readers=[_reader]))
+
+# A histogram stores counts per bucket, not individual measurements, so
+# histogram_quantile() can only interpolate WITHIN the bucket a percentile falls
+# into. The SDK default jumps 100 → 250 → 500, which puts every request between
+# 250 ms and MAX_DELAY_MS in one bucket and pushes the p99 estimate toward 500 —
+# well above anything this service actually does, and permanently over the
+# 350 ms HighLatency threshold.
+#
+# These boundaries are dense around the alert threshold (350) and the
+# MAX_DELAY_MS ceiling (400). The 425 boundary exists because measured duration
+# includes framework overhead, so a 400 ms sleep lands slightly above 400 — put
+# nothing between 400 and 500 and the p99 estimate drifts ~45 ms high.
+#
+# Change MAX_DELAY_MS and these need revisiting, or the p99 silently becomes
+# fiction again.
+_latency_buckets = View(
+    instrument_name="work_duration_ms",
+    aggregation=ExplicitBucketHistogramAggregation(
+        [10, 25, 50, 75, 100, 150, 200, 250, 300, 350, 400, 425, 500]
+    ),
+)
+metrics.set_meter_provider(
+    MeterProvider(resource=_resource, metric_readers=[_reader], views=[_latency_buckets])
+)
 meter = metrics.get_meter(__name__)
 work_counter = meter.create_counter("work_requests_total")
 work_latency = meter.create_histogram("work_duration_ms")

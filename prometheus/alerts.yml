@@ -1,14 +1,19 @@
 groups:
   - name: backend-service
     rules:
-      # Every rule is pinned to job="backend-service". The job label is what
-      # would keep these separate from a second service's metrics, which share
-      # the same metric names.
+      # Two things every rule here depends on:
+      #
+      # 1. job="backend-service" — the label that would keep these separate from
+      #    a second service's metrics, which share the same metric names.
+      # 2. sum() around BOTH sides of the division. Without it the denominator
+      #    keeps its `status` label, PromQL matches series pairwise, and the
+      #    expression reduces to error/error = 1 — firing on a single error
+      #    rather than on the 5% threshold. It fails silently; nothing errors.
       - alert: HighErrorRate
         expr: |
-          rate(work_requests_total{job="backend-service",status="error"}[1m])
+          sum(rate(work_requests_total{job="backend-service",status="error"}[1m]))
           /
-          rate(work_requests_total{job="backend-service"}[1m]) > 0.05
+          sum(rate(work_requests_total{job="backend-service"}[1m])) > 0.05
         for: 1m
         labels:
           severity: warning
@@ -18,7 +23,7 @@ groups:
 
       - alert: HighLatency
         expr: |
-          histogram_quantile(0.99, rate(work_duration_ms_bucket{job="backend-service"}[2m])) > 350
+          histogram_quantile(0.99, sum by (le) (rate(work_duration_ms_bucket{job="backend-service"}[2m]))) > 350
         for: 2m
         labels:
           severity: warning

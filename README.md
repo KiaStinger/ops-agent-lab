@@ -104,6 +104,7 @@ Run `make` with no arguments for the full command list and every URL. The common
 | Command | What it does |
 |---------|--------------|
 | `make up` / `make down` | Start / stop the stack |
+| `make wipe` | Stop and delete stored metrics/logs — needed after changing metric labels |
 | `make load` | Continuous traffic until Ctrl-C |
 | `make chaos` / `make calm` | Raise the error rate to 50% and back — stage an incident on demand |
 | `make open` | Open the overview dashboard |
@@ -249,7 +250,7 @@ ops-agent-lab/
 - [x] SLO dashboard with error budget and burn rate
 - [x] GitHub Actions CI/CD with image push to GHCR
 - [ ] Burn-rate alert (multi-window, multi-burn-rate)
-- [ ] Named volumes so metrics and logs survive a restart
+- [ ] Explicit named volumes — anonymous ones exist (the base images declare `VOLUME`) but accumulate on every recreate
 - [ ] Distributed tracing, if a second service is added
 - [ ] Helm chart for Kubernetes deployment
 - [ ] GitOps with ArgoCD

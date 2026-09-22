@@ -39,14 +39,22 @@ Every infra service (`prometheus/`, `loki/`, `promtail/`, `alertmanager/`, `graf
 
 **Consequence:** editing a YAML and running `docker compose restart <svc>` does nothing. Use `make rebuild SVC=<svc>`. This is the most common way to lose time in this repo.
 
-### Cross-references that fail silently
+### Things that fail silently
 
-Several bugs in this repo's history were the same shape: one config naming something in another, with nothing validating the link. None errored — the feature just quietly did not exist. Check these when something is mysteriously empty:
+Every defect found in this repo so far has been silent — no error, no log line, just a wrong number or a missing feature. Check these first when something looks off:
 
-| Reference | Where | Fails as |
+| What | Where | Fails as |
 |---|---|---|
+| `sum()` on **both** sides of a division | every ratio query in `grafana/dashboards/*.json` and `prometheus/alerts.yml` | **Silently returns exactly 1.** `rate(m{status="error"}) / rate(m)` looks right but the denominator keeps its `status` label, so PromQL matches series pairwise and the expression reduces to `error/error`. Error Rate read 100% and `HighErrorRate` fired on a single error. Rule of thumb: if a division's two sides can have different label sets, aggregate both. |
+| `sum by (le)` before `histogram_quantile` | percentile queries | One line per `status` instead of one overall percentile. |
 | `isDefault: true` | `grafana/provisioning/datasources/prometheus.yml` | Every dashboard panel empties. Panels carry no datasource uid and resolve to the default. |
 | tag `ops-agent-lab` | both `grafana/dashboards/*.json` | The "Dashboards" dropdown in each dashboard's link bar goes empty. A new dashboard must carry the tag. |
+
+### Histogram buckets are tuned to `MAX_DELAY_MS`
+
+A histogram stores per-bucket counts, so `histogram_quantile` can only interpolate *within* the bucket a percentile lands in. The SDK defaults jump 100 → 250 → 500; with `MAX_DELAY_MS=400` that put every slow request in one bucket and reported a p99 of ~494 ms for a service that never exceeds ~405. `main.py` therefore sets explicit boundaries via an OTel `View`, dense around the 350 ms alert threshold and the 400 ms ceiling, with a 425 boundary for the framework overhead that pushes a 400 ms sleep slightly past 400.
+
+**Changing `MAX_DELAY_MS` requires revisiting those boundaries**, and the change needs `docker compose down -v` (see above) or old and new bucket series merge.
 
 ### Structured access log, one line per request
 
@@ -64,7 +72,9 @@ Every query is pinned to `job="backend-service"`. That label is attached by Prom
 
 ### State is ephemeral
 
-`loki.yml` writes to a local path and `docker-compose.yml` declares **no named volumes**. Everything lives in the container writable layer, so any `docker compose down` or rebuild wipes all history. Rebuilding Prometheus mid-session resets the graphs — expect a gap.
+`docker-compose.yml` declares no volumes, but that does **not** mean state is discarded. The `prom/prometheus` and `grafana/loki` base images declare `VOLUME` in their Dockerfiles, so Docker creates an *anonymous* volume per container. It survives `docker compose up --force-recreate` and plain `docker compose down`, and a fresh one accumulates on every recreate (`docker volume ls` grows without bound).
+
+Only `docker compose down -v` actually wipes. This matters when changing anything that alters a metric's label set — new histogram bucket boundaries, say — because the old series linger in the TSDB and instant queries merge them with the new ones for the length of the lookback window, producing nonsense (a p99 of 10000 ms was how this was discovered). After such a change: `docker compose down -v && make up`.
 
 ### AlertManager is a black hole by design
 
@@ -96,4 +106,4 @@ Tempo, the OTel trace exporter, the Loki→Tempo derived field and the service-m
 
 ## Current state
 
-Unfinished: burn-rate alert, exemplars, named volumes, Helm chart, ArgoCD, minikube.
+Unfinished: burn-rate alert, exemplars, explicit named volumes (anonymous ones exist but accumulate), Helm chart, ArgoCD, minikube.

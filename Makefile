@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down restart ps logs open load chaos calm test lint rebuild clean
+.PHONY: help up down wipe restart ps logs open load chaos calm test lint rebuild clean
 
 SERVICES  := backend-service
 GRAFANA   := http://localhost:3000
@@ -47,8 +47,11 @@ urls:  ## Print just the URLs (also checks which are responding)
 up:  ## Build and start the whole stack
 	docker compose up --build -d
 
-down:  ## Stop the stack (all metrics and logs are lost — no named volumes)
+down:  ## Stop the stack (anonymous volumes survive — use wipe to clear them)
 	docker compose down
+
+wipe:  ## Stop AND delete stored metrics/logs — needed after changing metric labels
+	docker compose down -v
 
 restart:  ## Restart every service
 	docker compose restart
