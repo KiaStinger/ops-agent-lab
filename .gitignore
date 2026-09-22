@@ -35,6 +35,9 @@ htmlcov/
 # Docker volumes / local data
 data/
 
+# Access logs written by the services into the project folder
+logs/
+
 # Environment files
 .env
 .env.local

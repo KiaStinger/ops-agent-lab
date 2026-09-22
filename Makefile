@@ -32,6 +32,13 @@ ps:  ## Show container health
 logs:  ## Follow logs from both application services
 	docker compose logs -f demo-service backend-service
 
+tail:  ## Follow the access log FILES in ./logs/
+	@echo "./logs/demo-service/access.log  +  ./logs/backend-service/access.log"
+	tail -f logs/*/access.log
+
+lsl:  ## Show the access log files and their sizes
+	@ls -lh logs/*/access.log* 2>/dev/null || echo "no logs yet — run 'make up' and send traffic"
+
 open:  ## Open the overview dashboard in a browser
 	open "$(GRAFANA)/d/demo-overview" 2>/dev/null || xdg-open "$(GRAFANA)/d/demo-overview"
 

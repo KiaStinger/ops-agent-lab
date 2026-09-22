@@ -9,6 +9,10 @@ services:
       - METRICS_PORT=9464
       - TEMPO_ENDPOINT=http://tempo:4318/v1/traces
       - BACKEND_URL=http://backend-service:8000
+      - LOG_DIR=/var/log/app
+    volumes:
+      # Makes the access log a real file you can open: ./logs/demo-service/access.log
+      - ./logs/demo-service:/var/log/app
     ports:
       - "8000:8000"
       - "9464:9464"
@@ -37,6 +41,10 @@ services:
       - ERROR_RATE=${ERROR_RATE:-0.1}
       - MIN_DELAY_MS=${MIN_DELAY_MS:-20}
       - MAX_DELAY_MS=${MAX_DELAY_MS:-400}
+      - LOG_DIR=/var/log/app
+    volumes:
+      # Makes the access log a real file you can open: ./logs/backend-service/access.log
+      - ./logs/backend-service:/var/log/app
     ports:
       - "8001:8000"
       - "9465:9465"

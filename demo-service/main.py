@@ -1,5 +1,7 @@
 import logging
+import logging.handlers
 import os
+import pathlib
 import time
 import uuid
 
@@ -22,13 +24,29 @@ METRICS_PORT = int(os.getenv("METRICS_PORT", "9464"))
 TEMPO_ENDPOINT = os.getenv("TEMPO_ENDPOINT", "http://tempo:4318/v1/traces")
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend-service:8000")
 BACKEND_TIMEOUT_S = float(os.getenv("BACKEND_TIMEOUT_S", "5"))
+LOG_DIR = os.getenv("LOG_DIR", "/var/log/app")
 
 # ── Logging ──────────────────────────────────────────────────────────────────
+# Two destinations for the same line, on purpose:
+#   stdout  → Docker → Promtail → Loki  (what Grafana searches)
+#   file    → ./logs/<service>/access.log on the host  (what a human opens)
 logger = logging.getLogger(__name__)
-_handler = logging.StreamHandler()
-_handler.setFormatter(jsonlogger.JsonFormatter("%(asctime)s %(levelname)s %(message)s"))
-logger.addHandler(_handler)
 logger.setLevel(logging.INFO)
+_formatter = jsonlogger.JsonFormatter("%(asctime)s %(levelname)s %(message)s")
+
+_stdout_handler = logging.StreamHandler()
+_stdout_handler.setFormatter(_formatter)
+logger.addHandler(_stdout_handler)
+
+if LOG_DIR:
+    pathlib.Path(LOG_DIR).mkdir(parents=True, exist_ok=True)
+    # Rotate at 5 MB, keep 3 old files — access.log, access.log.1, .2, .3.
+    # Without this the file grows until the disk fills, which is a real outage.
+    _file_handler = logging.handlers.RotatingFileHandler(
+        os.path.join(LOG_DIR, "access.log"), maxBytes=5 * 1024 * 1024, backupCount=3
+    )
+    _file_handler.setFormatter(_formatter)
+    logger.addHandler(_file_handler)
 
 # ── OpenTelemetry ─────────────────────────────────────────────────────────────
 _resource = Resource.create({"service.name": SERVICE_NAME})
