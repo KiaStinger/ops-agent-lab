@@ -35,7 +35,7 @@
       "type": "link",
       "icon": "external link",
       "url": "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D",
-      "tooltip": "Loki — search by trace_id",
+      "tooltip": "Loki — search the access log",
       "targetBlank": true
     },
     {

@@ -35,7 +35,7 @@
       "type": "link",
       "icon": "external link",
       "url": "http://localhost:3000/explore?left=%7B%22datasource%22:%22loki%22%7D",
-      "tooltip": "Loki — search by trace_id",
+      "tooltip": "Loki — search the access log",
       "targetBlank": true
     },
     {
@@ -67,38 +67,12 @@
   },
   "panels": [
     {
-      "id": 100,
-      "type": "nodeGraph",
-      "title": "Service Map — who calls whom (drawn automatically from traces)",
-      "description": "Nodes are services, arrows are calls. Nothing draws this by hand: Tempo derives it from trace spans. A new service appears here on its own.",
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 24,
-        "h": 11
-      },
-      "datasource": {
-        "type": "tempo",
-        "uid": "tempo"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "queryType": "serviceMap",
-          "datasource": {
-            "type": "tempo",
-            "uid": "tempo"
-          }
-        }
-      ]
-    },
-    {
       "id": 1,
       "title": "Request Rate (RPS)",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 0,
         "w": 8,
         "h": 8
       },
@@ -124,7 +98,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 8,
-        "y": 11,
+        "y": 0,
         "w": 8,
         "h": 8
       },
@@ -168,7 +142,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 16,
-        "y": 11,
+        "y": 0,
         "w": 8,
         "h": 8
       },
@@ -204,7 +178,7 @@
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 8,
         "w": 6,
         "h": 4
       },
@@ -229,7 +203,7 @@
       "type": "stat",
       "gridPos": {
         "x": 6,
-        "y": 19,
+        "y": 8,
         "w": 6,
         "h": 4
       },
@@ -267,7 +241,7 @@
       "type": "stat",
       "gridPos": {
         "x": 12,
-        "y": 19,
+        "y": 8,
         "w": 6,
         "h": 4
       },

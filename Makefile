@@ -19,7 +19,7 @@ help:  ## Show this help
 	@echo ""
 	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/d/demo-overview"  "Graphs: traffic, errors, latency"
 	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/d/demo-slo"       "SLO: error budget, burn rate"
-	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/explore"          "Logs (pick Loki) and traces (pick Tempo)"
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/explore"          "Logs — pick Loki as the datasource"
 	@printf "  \033[32m%-42s\033[0m %s\n" "http://localhost:9090/alerts" "Alert rules: inactive / pending / firing"
 	@printf "  \033[32m%-42s\033[0m %s\n" "http://localhost:9093"        "AlertManager: alerts that were delivered"
 	@printf "  \033[32m%-42s\033[0m %s\n" "$(EDGE)/docs"                 "Swagger: fire a request by hand"
@@ -38,7 +38,7 @@ help:  ## Show this help
 
 urls:  ## Print just the URLs (also checks which are responding)
 	@for u in "$(GRAFANA)" "http://localhost:9090" "http://localhost:9093" \
-	          "http://localhost:3100/ready" "http://localhost:3200/ready" \
+	          "http://localhost:3100/ready" \
 	          "$(EDGE)/health"; do \
 		if curl -sf -o /dev/null --max-time 2 "$$u"; then s="\033[32mUP  \033[0m"; else s="\033[31mDOWN\033[0m"; fi; \
 		printf "  $$s %s\n" "$$u"; \
@@ -47,7 +47,7 @@ urls:  ## Print just the URLs (also checks which are responding)
 up:  ## Build and start the whole stack
 	docker compose up --build -d
 
-down:  ## Stop the stack (all logs and traces are lost — no named volumes)
+down:  ## Stop the stack (all metrics and logs are lost — no named volumes)
 	docker compose down
 
 restart:  ## Restart every service

@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-A production-style observability lab: one deliberately-misbehaving FastAPI service, and the full stack needed to understand what it is doing.
-All **three pillars of observability** — metrics, logs, and traces — provisioned as code and up with a single `make up`.
+A production-style observability lab: one deliberately-misbehaving FastAPI service, and the stack needed to understand what it is doing.
+Metrics, alerts, structured logs and SLOs — provisioned as code, up with a single `make up`.
 
 ---
 
@@ -15,7 +15,7 @@ Most junior DevOps portfolios show: *"I ran Prometheus and Grafana."*
 
 | What most juniors have | What this project has |
 |---|---|
-| Metrics only | Metrics + logs + traces, correlated by `trace_id` |
+| Metrics only | Metrics **and** structured logs, in one Grafana |
 | Grafana set up manually | Grafana provisioned as code — zero clicks |
 | No alerts | Alert rules evaluated by Prometheus, routed by AlertManager |
 | No SLO concept | SLO dashboard with error budget and burn rate |
@@ -29,69 +29,63 @@ Most junior DevOps portfolios show: *"I ran Prometheus and Grafana."*
 | Tool | Version | Role |
 |------|---------|------|
 | FastAPI | 0.115 | The service under observation |
-| OpenTelemetry SDK | 1.27 | Unified instrumentation (metrics + traces) |
+| OpenTelemetry SDK | 1.27 | Metric instrumentation |
 | Prometheus | 2.53 | Metrics storage and alert evaluation |
 | AlertManager | 0.27 | Alert routing, grouping, deduplication |
 | Grafana Loki | 3.0 | Log storage |
 | Promtail | 3.0 | Log shipping (reads Docker stdout) |
-| Grafana Tempo | 2.5 | Trace storage + service-graph generation |
-| Grafana | 11.1 | Dashboards over all three |
+| Grafana | 11.1 | Dashboards over both |
 
 ---
 
 ## Architecture
 
-Two layers. On top, the application. Below, everything that watches it — and the three signals reach their stores by **three different mechanisms**, which is the detail most people miss.
+Two layers. On top, the application. Below, everything that watches it — and the two signals reach their stores by **two different mechanisms**, which is the detail most people miss.
 
 ```
-                         ┌──────────────────────────────┐
-     GET /process ─────► │  backend-service      :8000  │
-                         │                              │
-                         │  sleeps 20–400 ms at random  │
-                         │  fails ~10% (ERROR_RATE)     │
-                         │                              │
-                         │  the ONLY thing that breaks  │
-                         └──┬────────┬──────────┬───────┘
-                            │        │          │
-     ┌──────────────────────┘        │          └──────────────────┐
-     │ Prometheus PULLS               │ prints to stdout           │ PUSHES spans
-     │ :9465/metrics every 5s         │                            │ OTLP → :4318
-     ▼                                ▼                            ▼
-┌──────────────┐              ┌──────────────┐            ┌──────────────┐
-│  Prometheus  │              │   Promtail   │            │    Tempo     │
-│    :9090     │              │ Docker socket│            │    :3200     │
-│   numbers    │              └──────┬───────┘            │ span trees   │
-└──┬────────┬──┘                     │ push               │              │
-   │        │                        ▼                    │ derives the  │
-   │        │                 ┌──────────────┐            │ service map  │
-   │        │                 │     Loki     │            └──────┬───────┘
-   │        │                 │    :3100     │                   │
-   │        │                 │    lines     │                   │
-   │        │                 └──────┬───────┘                   │
-   │        │                        │                           │
-   │        ▼                        │                           │
-   │  ┌──────────────┐               │                           │
-   │  │ AlertManager │               │                           │
-   │  │    :9093     │               │                           │
-   │  └──────────────┘               │                           │
-   │                                 │                           │
-   └───────────────┬─────────────────┴───────────────────────────┘
-                   ▼
-          ┌──────────────────────────────────────────┐
-          │            Grafana  :3000                 │
-          │                                           │
-          │  Stores nothing. Asks the three backends  │
-          │  at the moment you open a panel.          │
-          └──────────────────────────────────────────┘
+                    ┌──────────────────────────────┐
+  GET /process ───► │  backend-service      :8000  │
+                    │                              │
+                    │  sleeps 20–400 ms at random  │
+                    │  fails ~10% (ERROR_RATE)     │
+                    │                              │
+                    │  the ONLY thing that breaks  │
+                    └──────┬───────────────┬───────┘
+                           │               │
+   ┌───────────────────────┘               └────────────┐
+   │ Prometheus PULLS                       prints to   │
+   │ :9465/metrics every 5s                 stdout      │
+   ▼                                                    ▼
+┌──────────────┐                              ┌──────────────┐
+│  Prometheus  │                              │   Promtail   │
+│    :9090     │                              │ Docker socket│
+│   numbers    │                              └──────┬───────┘
+└──┬────────┬──┘                                     │ push
+   │        │ firing rules                           ▼
+   │        ▼                               ┌──────────────┐
+   │  ┌──────────────┐                      │     Loki     │
+   │  │ AlertManager │                      │    :3100     │
+   │  │    :9093     │                      │    lines     │
+   │  └──────────────┘                      └──────┬───────┘
+   │                                               │
+   └────────────────────┬──────────────────────────┘
+                        ▼
+          ┌──────────────────────────────────────┐
+          │           Grafana  :3000              │
+          │                                       │
+          │  Stores nothing. Asks both backends   │
+          │  at the moment you open a panel.      │
+          └──────────────────────────────────────┘
 ```
 
-**Why three mechanisms, not one:**
+**Why two mechanisms, not one:**
 
 - **Prometheus pulls.** It scrapes `:9465/metrics` every 5 seconds. Because it initiates the call, a target that stops answering *is* the signal — that is how `ServiceDown` works at all.
 - **Logs are passive.** The service just prints to stdout, exactly like any script, and knows nothing about Loki. Docker captures stdout to a file; Promtail reads it via the Docker socket and pushes to Loki. Swap Loki for anything else and no application code changes.
-- **Traces are pushed.** A span describes an event that already finished — there is nothing to poll after the fact, so the service sends it as it completes.
 
-**Why three stores, not one:** a metric is a number (bytes per sample, keep it for a year, but it can never tell you about one specific request); a log is text (hundreds of bytes per line, keep it for weeks, but it cannot tell you where the time went); a trace is a tree (answers *where*, but is useless if there is only one service). They do not overlap — each covers the others' blind spot.
+**Why two stores, not one:** a metric is a number — bytes per sample, cheap to keep for a year, instant to graph, but it can never tell you about one specific request. A log is text — hundreds of bytes per line, kept for weeks, and it can. Neither can do the other's job, which is why they are stored separately.
+
+A third pillar, distributed tracing, answers *where inside a request* the time went. It was built here and then removed: with a single service a trace is one span, which says nothing a metric doesn't. `CLAUDE.md` documents exactly what to restore if a second service ever arrives.
 
 ---
 
@@ -123,7 +117,6 @@ Run `make` with no arguments for the full command list and every URL. The common
 | Prometheus | http://localhost:9090 | `/alerts` shows rule state |
 | AlertManager | http://localhost:9093 | |
 | Loki | http://localhost:3100 | |
-| Tempo | http://localhost:3200 | |
 | backend-service | http://localhost:8000 | `/process` is the endpoint; Swagger at `/docs` |
 
 Grafana opens with datasources and dashboards already configured. Every dashboard carries a link bar to Prometheus, alerts, AlertManager and Loki Explore, so Grafana is the single entry point rather than six ports to memorise.
@@ -141,7 +134,7 @@ Grafana opens with datasources and dashboards already configured. Every dashboar
 
 The `job` label is attached by Prometheus at scrape time, not by the application. Every dashboard panel and alert rule filters on it. That discipline looks redundant with one service and becomes essential the moment there are two: in Prometheus a time series is identified by name **plus** labels, so two services sharing a metric name is normal, and a query without the filter silently sums them.
 
-**Demo Service Overview** shows the service map, request rate, error rate and latency percentiles (p50 / p95 / p99).
+**Demo Service Overview** shows request rate, error rate and latency percentiles (p50 / p95 / p99).
 
 ### Alerts — Prometheus evaluates, AlertManager routes
 
@@ -173,8 +166,7 @@ One JSON line per request, written to stdout and to `./logs/backend-service/acce
   "status_code": 200,
   "duration_ms": 298.54,
   "remote_addr": "192.168.97.1",
-  "request_id": "92bb682a",
-  "trace_id": "c2f82960d4dbd9cc469ab86ab9d1d0b9"
+  "request_id": "92bb682a"
 }
 ```
 
@@ -184,13 +176,7 @@ Uvicorn's own plain-text access log is disabled — one parseable line beats two
 {container=~".*backend.*"} | json | status_code >= 500
 ```
 
-Every line carries the `trace_id` of the request that produced it, which is what links logs to traces in both directions.
-
-### Traces — Tempo + OpenTelemetry
-
-Each request produces a span tree, exported via OTLP HTTP to Tempo. Expanding a log line in Grafana reveals a **View Trace in Tempo** link; from a span, Tempo jumps back to that trace's logs.
-
-Tempo also runs a `metrics_generator` that derives service-graph metrics from spans and writes them to Prometheus. The **Service Map** panel at the top of the overview dashboard is drawn from those: nodes are services, arrows are calls, and nothing draws it by hand. Add a second service and it appears on the map by itself.
+Each line carries a `request_id`, so a single request can be followed across every line it produced.
 
 ### SLO Dashboard
 
@@ -219,7 +205,7 @@ Both run a `matrix` over the service list, so adding a second service costs one 
 ```
 ops-agent-lab/
 ├── backend-service/          # The service under observation
-│   ├── main.py               # OTel metrics + traces, JSON access log, failure injection
+│   ├── main.py               # OTel metrics, JSON access log, failure injection
 │   ├── requirements.txt
 │   ├── requirements-dev.txt
 │   ├── ruff.toml
@@ -229,10 +215,9 @@ ops-agent-lab/
 ├── alertmanager/             # Routing only — no rules live here
 ├── loki/                     # Log storage
 ├── promtail/                 # Log shipping via Docker socket
-├── tempo/                    # Trace storage + metrics_generator (service map)
 ├── grafana/
 │   ├── provisioning/         # Datasources and dashboard provider, as code
-│   └── dashboards/           # overview.json (+ service map), slo.json
+│   └── dashboards/           # overview.json, slo.json
 ├── .github/workflows/        # ci.yml, cd.yml
 ├── docker-compose.yml
 └── Makefile                  # Every operation, plus every URL
@@ -246,9 +231,9 @@ ops-agent-lab/
 
 **Grafana provisioning as code** — datasources and dashboards are YAML and JSON in the repo, copied into the Grafana image. Reproducible, reviewable in a pull request, and impossible to lose by deleting a container.
 
-**One service, on purpose** — an earlier version had an edge service in front to make traces a two-node tree. It was removed because the extra hop cost more in comprehension than it bought in realism. Everything needed to add one back is documented in `CLAUDE.md`, and the `job`-label discipline in every query is what makes that a small change.
+**One service, and no tracing** — earlier versions had an edge service in front and a Tempo backend behind, so traces formed a two-node tree. Both were removed: the extra service was a prop, and with one service a trace is a single span that says nothing a metric doesn't. What it cost in impressiveness it bought back in a stack you can hold in your head. `CLAUDE.md` documents exactly what to restore, and the `job`-label filter kept in every query is what makes that a small change rather than a rewrite.
 
-**`trace_id` in every log line** — the active span's trace ID is injected into each structured log. This is the key that links Loki and Tempo inside Grafana.
+**Keeping the `job` filter anyway** — every query names `job="backend-service"` even though there is only one job. In Prometheus a series is identified by name *plus* labels, so a second service sharing these metric names is normal and would silently double every graph. The filter is the cheap insurance.
 
 **Failure injection is configurable** — `ERROR_RATE`, `MIN_DELAY_MS` and `MAX_DELAY_MS` are env vars, so `make chaos` stages an incident on demand instead of waiting for chance.
 
@@ -260,13 +245,11 @@ ops-agent-lab/
 
 - [x] Grafana provisioning (dashboards as code)
 - [x] AlertManager with alert rules
-- [x] Structured JSON access log with Loki + trace correlation
-- [x] Distributed traces with Tempo
-- [x] Service map generated from traces
+- [x] Structured JSON access log shipped to Loki
 - [x] SLO dashboard with error budget and burn rate
 - [x] GitHub Actions CI/CD with image push to GHCR
 - [ ] Burn-rate alert (multi-window, multi-burn-rate)
-- [ ] Exemplars — jump from a latency spike straight to the slow trace
-- [ ] Named volumes so logs and traces survive a restart
+- [ ] Named volumes so metrics and logs survive a restart
+- [ ] Distributed tracing, if a second service is added
 - [ ] Helm chart for Kubernetes deployment
 - [ ] GitOps with ArgoCD

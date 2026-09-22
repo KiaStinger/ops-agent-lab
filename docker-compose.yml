@@ -7,7 +7,6 @@ services:
     environment:
       - SERVICE_NAME=backend-service
       - METRICS_PORT=9465
-      - TEMPO_ENDPOINT=http://tempo:4318/v1/traces
       # Overridable from the shell so an incident can be staged on demand:
       #   ERROR_RATE=0.5 docker compose up -d backend-service   (or: make chaos)
       - ERROR_RATE=${ERROR_RATE:-0.1}
@@ -20,9 +19,6 @@ services:
     ports:
       - "8000:8000"
       - "9465:9465"
-    depends_on:
-      tempo:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval: 10s
@@ -36,9 +32,6 @@ services:
     restart: unless-stopped
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
-      # Lets Tempo's metrics_generator push service-graph metrics in.
-      # Without this flag Prometheus rejects the writes with 404.
-      - "--web.enable-remote-write-receiver"
     ports:
       - "9090:9090"
     depends_on:
@@ -90,21 +83,6 @@ services:
       loki:
         condition: service_healthy
 
-  # ── Traces ───────────────────────────────────────────────────────────────────
-  tempo:
-    build: ./tempo
-    restart: unless-stopped
-    ports:
-      - "3200:3200"
-      - "4317:4317"
-      - "4318:4318"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3200/ready || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-
   # ── Dashboards ───────────────────────────────────────────────────────────────
   grafana:
     build: ./grafana
@@ -115,8 +93,6 @@ services:
       prometheus:
         condition: service_healthy
       loki:
-        condition: service_healthy
-      tempo:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
