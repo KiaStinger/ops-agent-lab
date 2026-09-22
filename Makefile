@@ -9,13 +9,40 @@ LOAD_DELAY ?= 0.4
 CHAOS_RATE ?= 0.5
 
 help:  ## Show this help
+	@echo ""
+	@echo "\033[1mops-agent-lab\033[0m — commands"
+	@echo ""
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 	@echo ""
-	@echo "  Grafana      $(GRAFANA)        (admin/admin)"
-	@echo "  Prometheus   http://localhost:9090"
-	@echo "  AlertManager http://localhost:9093"
-	@echo "  Swagger      $(EDGE)/docs"
+	@echo "\033[1mWhere to look\033[0m"
+	@echo ""
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/d/demo-overview"  "Graphs: traffic, errors, latency"
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/d/demo-slo"       "SLO: error budget, burn rate"
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(GRAFANA)/explore"          "Logs (pick Loki) and traces (pick Tempo)"
+	@printf "  \033[32m%-42s\033[0m %s\n" "http://localhost:9090/alerts" "Alert rules: inactive / pending / firing"
+	@printf "  \033[32m%-42s\033[0m %s\n" "http://localhost:9093"        "AlertManager: alerts that were delivered"
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(EDGE)/docs"                 "Swagger: fire a request by hand"
+	@printf "  \033[32m%-42s\033[0m %s\n" "$(EDGE)/work"                 "The endpoint under test"
+	@echo ""
+	@echo "  Grafana login: admin / admin"
+	@echo ""
+	@echo "\033[1mTypical session\033[0m"
+	@echo ""
+	@echo "  make up        then   make load     (in a second terminal)"
+	@echo "  make open      watch the graphs move"
+	@echo "  make chaos     break it on purpose, watch alerts fire"
+	@echo "  make calm      back to normal"
+	@echo "  make down      stop everything"
+	@echo ""
+
+urls:  ## Print just the URLs (also checks which are responding)
+	@for u in "$(GRAFANA)" "http://localhost:9090" "http://localhost:9093" \
+	          "http://localhost:3100/ready" "http://localhost:3200/ready" \
+	          "$(EDGE)/health" "http://localhost:8001/health"; do \
+		if curl -sf -o /dev/null --max-time 2 "$$u"; then s="\033[32mUP  \033[0m"; else s="\033[31mDOWN\033[0m"; fi; \
+		printf "  $$s %s\n" "$$u"; \
+	done
 
 up:  ## Build and start the whole stack
 	docker compose up --build -d

@@ -61,13 +61,47 @@
   "schemaVersion": 38,
   "version": 1,
   "refresh": "5s",
-  "time": { "from": "now-15m", "to": "now" },
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
   "panels": [
+    {
+      "id": 100,
+      "type": "nodeGraph",
+      "title": "Service Map — who calls whom (drawn automatically from traces)",
+      "description": "Nodes are services, arrows are calls. Nothing draws this by hand: Tempo derives it from trace spans. A new service appears here on its own.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 11
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "serviceMap",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          }
+        }
+      ]
+    },
     {
       "id": 1,
       "title": "Request Rate (RPS)",
       "type": "timeseries",
-      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 8 },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 8,
+        "h": 8
+      },
       "targets": [
         {
           "expr": "rate(work_requests_total{job=\"demo-service\"}[1m])",
@@ -78,7 +112,9 @@
       "fieldConfig": {
         "defaults": {
           "unit": "reqps",
-          "color": { "mode": "palette-classic" }
+          "color": {
+            "mode": "palette-classic"
+          }
         }
       }
     },
@@ -86,7 +122,12 @@
       "id": 2,
       "title": "Error Rate (%)",
       "type": "timeseries",
-      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 8 },
+      "gridPos": {
+        "x": 8,
+        "y": 11,
+        "w": 8,
+        "h": 8
+      },
       "targets": [
         {
           "expr": "100 * rate(work_requests_total{job=\"demo-service\",status=\"error\"}[1m]) / rate(work_requests_total{job=\"demo-service\"}[1m])",
@@ -97,13 +138,25 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "color": { "fixedColor": "red", "mode": "fixed" },
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 5 },
-              { "color": "red", "value": 10 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 5
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
             ]
           }
         }
@@ -113,7 +166,12 @@
       "id": 3,
       "title": "Latency Percentiles (ms)",
       "type": "timeseries",
-      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 8 },
+      "gridPos": {
+        "x": 16,
+        "y": 11,
+        "w": 8,
+        "h": 8
+      },
       "targets": [
         {
           "expr": "histogram_quantile(0.50, rate(work_duration_ms_bucket{job=\"demo-service\"}[1m]))",
@@ -134,7 +192,9 @@
       "fieldConfig": {
         "defaults": {
           "unit": "ms",
-          "color": { "mode": "palette-classic" }
+          "color": {
+            "mode": "palette-classic"
+          }
         }
       }
     },
@@ -142,7 +202,12 @@
       "id": 4,
       "title": "Total Requests",
       "type": "stat",
-      "gridPos": { "x": 0, "y": 8, "w": 6, "h": 4 },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 6,
+        "h": 4
+      },
       "targets": [
         {
           "expr": "sum(work_requests_total{job=\"demo-service\"})",
@@ -150,14 +215,24 @@
         }
       ],
       "fieldConfig": {
-        "defaults": { "unit": "short", "color": { "mode": "thresholds" } }
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          }
+        }
       }
     },
     {
       "id": 5,
       "title": "Total Errors",
       "type": "stat",
-      "gridPos": { "x": 6, "y": 8, "w": 6, "h": 4 },
+      "gridPos": {
+        "x": 6,
+        "y": 19,
+        "w": 6,
+        "h": 4
+      },
       "targets": [
         {
           "expr": "sum(work_requests_total{job=\"demo-service\",status=\"error\"})",
@@ -167,12 +242,20 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "color": { "mode": "thresholds" },
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "red", "value": 1 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
             ]
           }
         }
@@ -182,7 +265,12 @@
       "id": 6,
       "title": "Avg Latency (ms)",
       "type": "stat",
-      "gridPos": { "x": 12, "y": 8, "w": 6, "h": 4 },
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 6,
+        "h": 4
+      },
       "targets": [
         {
           "expr": "rate(work_duration_ms_sum{job=\"demo-service\"}[1m]) / rate(work_duration_ms_count{job=\"demo-service\"}[1m])",
@@ -192,13 +280,24 @@
       "fieldConfig": {
         "defaults": {
           "unit": "ms",
-          "color": { "mode": "thresholds" },
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 200 },
-              { "color": "red", "value": 350 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 200
+              },
+              {
+                "color": "red",
+                "value": 350
+              }
             ]
           }
         }

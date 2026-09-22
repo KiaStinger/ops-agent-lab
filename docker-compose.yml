@@ -64,6 +64,9 @@ services:
     restart: unless-stopped
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
+      # Lets Tempo's metrics_generator push service-graph metrics in.
+      # Without this flag Prometheus rejects the writes with 404.
+      - "--web.enable-remote-write-receiver"
     ports:
       - "9090:9090"
     depends_on:
