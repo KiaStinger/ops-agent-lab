@@ -1,6 +1,11 @@
 name: CI
 
 on:
+  # Manual trigger. Also the only way to run this on a repository's very first
+  # push: GitHub skips path-filtered workflows when the branch is created,
+  # because there is no previous commit to diff the paths against.
+  workflow_dispatch:
+
   push:
     paths:
       - "backend-service/**"
