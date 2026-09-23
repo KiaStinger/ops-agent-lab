@@ -19,6 +19,7 @@ groups:
           severity: warning
         annotations:
           summary: "High error rate on backend-service"
+          runbook_url: "https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/HighErrorRate.md"
           description: "Error rate is {{ humanizePercentage $value }} (threshold 5%)"
 
       - alert: HighLatency
@@ -29,6 +30,7 @@ groups:
           severity: warning
         annotations:
           summary: "High p99 latency on backend-service"
+          runbook_url: "https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/HighLatency.md"
           description: "p99 latency is {{ humanize $value }}ms (threshold 350ms)"
 
       - alert: ServiceDown
@@ -38,4 +40,5 @@ groups:
           severity: critical
         annotations:
           summary: "backend-service is down"
+          runbook_url: "https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/ServiceDown.md"
           description: "backend-service has been unreachable for more than 30 seconds"

@@ -151,6 +151,8 @@ Prometheus decides *whether* something is wrong; AlertManager decides *who hears
 
 With the default 10% error rate, `HighErrorRate` fires on its own within a minute of starting traffic — nothing needs to be broken by hand.
 
+Each rule carries a `runbook_url` annotation pointing at [`runbooks/`](runbooks/) — a document per alert saying what it means, how to assess scope, and what to do first. The rule this enforces: **an alert nobody can write a runbook for is an alert that should not be waking anyone up.**
+
 > **Note:** The demo AlertManager receiver has no notifier configured, so alerts are visible in the UI but never sent. Production deployments add email, Slack or PagerDuty receivers in `alertmanager/alertmanager.yml`.
 
 ### Logs — structured access log → Loki
@@ -219,6 +221,7 @@ ops-agent-lab/
 ├── grafana/
 │   ├── provisioning/         # Datasources and dashboard provider, as code
 │   └── dashboards/           # overview.json, slo.json
+├── runbooks/                 # One per alert — what to do when it fires
 ├── .github/workflows/        # ci.yml, cd.yml
 ├── docker-compose.yml
 └── Makefile                  # Every operation, plus every URL
@@ -247,6 +250,7 @@ ops-agent-lab/
 - [x] Grafana provisioning (dashboards as code)
 - [x] AlertManager with alert rules
 - [x] Structured JSON access log shipped to Loki
+- [x] Runbooks linked from every alert
 - [x] SLO dashboard with error budget and burn rate
 - [x] GitHub Actions CI/CD with image push to GHCR
 - [ ] Burn-rate alert (multi-window, multi-burn-rate)

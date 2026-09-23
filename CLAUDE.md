@@ -80,6 +80,8 @@ Only `docker compose down -v` actually wipes. This matters when changing anythin
 
 `alertmanager/alertmanager.yml` routes everything to a receiver named `logs` with **no notifier configured**. Alerts fire and are visible at `:9090/alerts` and `:9093`, but nothing is ever sent anywhere.
 
+Every rule carries a `runbook_url` annotation pointing at `runbooks/`; a new rule without one is incomplete.
+
 Rules live in `prometheus/alerts.yml`, not in AlertManager — Prometheus decides *whether* something is wrong, AlertManager decides *who hears about it*. Three rules: `HighErrorRate` (>5% for 1m), `HighLatency` (p99 >350ms for 2m), `ServiceDown` (target unreachable 30s). The burn-rate alert described in `PLAN.md` Phase 6 was never implemented; burn rate exists only as an SLO dashboard panel.
 
 ### Deliberate failure injection
