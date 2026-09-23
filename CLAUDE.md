@@ -6,7 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An observability lab: one deliberately-misbehaving FastAPI service, plus metrics and logs. The point of the repo is the *wiring between the observability components*, not the application logic — `backend-service/main.py` exists only to emit signal.
 
-`backend-service` (:8000) serves `GET /process`, which sleeps a random 20–400 ms and returns 500 with body `boom` on ~10% of requests. It is the only source of failure anywhere in the stack — nothing else breaks, and nothing breaks it. The knobs are `ERROR_RATE`, `MIN_DELAY_MS`, `MAX_DELAY_MS`, overridable from the shell (`make chaos`).
+`backend-service` (:8000) serves `GET /process`. It fails ~10% of the time (`boom`, 500) and its latency is a fast body plus a slow tail — 15–70 ms for most requests, 150–600 ms for the 8% that take the slow path. That shape is deliberate: a flat distribution has no tail, and no percentile threshold can then distinguish a healthy day from a bad one.
+
+It is the only source of failure anywhere in the stack — nothing else breaks, and nothing breaks it. Knobs (`ERROR_RATE`, `FAST_MIN_MS`, `FAST_MAX_MS`, `TAIL_RATE`, `TAIL_MIN_MS`, `TAIL_MAX_MS`) are shell-overridable: `make chaos` stages an error incident, `make slow` a latency one, `make calm` restores both.
 
 Six containers: the service, Prometheus, AlertManager, Promtail, Loki, Grafana.
 
@@ -52,9 +54,9 @@ Every defect found in this repo so far has been silent — no error, no log line
 
 ### Histogram buckets are tuned to `MAX_DELAY_MS`
 
-A histogram stores per-bucket counts, so `histogram_quantile` can only interpolate *within* the bucket a percentile lands in. The SDK defaults jump 100 → 250 → 500; with `MAX_DELAY_MS=400` that put every slow request in one bucket and reported a p99 of ~494 ms for a service that never exceeds ~405. `main.py` therefore sets explicit boundaries via an OTel `View`, dense around the 350 ms alert threshold and the 400 ms ceiling, with a 425 boundary for the framework overhead that pushes a 400 ms sleep slightly past 400.
+A histogram stores per-bucket counts, so `histogram_quantile` can only interpolate *within* the bucket a percentile lands in. `main.py` sets explicit boundaries via an OTel `View`, tight through the fast body (10–70 ms) so p50 is precise and spread across the tail (150–1000 ms) so p95 and p99 mean something. SDK defaults would collapse the entire fast body into one bucket.
 
-**Changing `MAX_DELAY_MS` requires revisiting those boundaries**, and the change needs `docker compose down -v` (see above) or old and new bucket series merge.
+**Changing the latency knobs requires revisiting those boundaries**, and the change needs `docker compose down -v` (see above) or old and new bucket series merge.
 
 ### Structured access log, one line per request
 
@@ -82,7 +84,7 @@ Only `docker compose down -v` actually wipes. This matters when changing anythin
 
 Every rule carries a `runbook_url` annotation pointing at `runbooks/`; a new rule without one is incomplete.
 
-Rules live in `prometheus/alerts.yml`, not in AlertManager — Prometheus decides *whether* something is wrong, AlertManager decides *who hears about it*. Three rules: `HighErrorRate` (>5% for 1m), `HighLatency` (p99 >350ms for 2m), `ServiceDown` (target unreachable 30s). The burn-rate alert described in `PLAN.md` Phase 6 was never implemented; burn rate exists only as an SLO dashboard panel.
+Rules live in `prometheus/alerts.yml`, not in AlertManager — Prometheus decides *whether* something is wrong, AlertManager decides *who hears about it*. Three rules: `HighErrorRate` (>5% for 1m), `HighLatency` (p95 >500ms for 5m), `ServiceDown` (target unreachable 30s). The latency threshold IS the SLO — measured healthy p95 is ~350 ms, giving ~30% headroom. Do not lower it without re-measuring; the previous 350 ms threshold sat below healthy p95 and fired permanently. The burn-rate alert described in `PLAN.md` Phase 6 was never implemented; burn rate exists only as an SLO dashboard panel.
 
 ### Deliberate failure injection
 

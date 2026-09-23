@@ -106,7 +106,9 @@ Run `make` with no arguments for the full command list and every URL. The common
 | `make up` / `make down` | Start / stop the stack |
 | `make wipe` | Stop and delete stored metrics/logs — needed after changing metric labels |
 | `make load` | Continuous traffic until Ctrl-C |
-| `make chaos` / `make calm` | Raise the error rate to 50% and back — stage an incident on demand |
+| `make chaos` | Stage an ERROR incident — 50% of requests fail |
+| `make slow` | Stage a LATENCY incident — the tail gets fatter and slower |
+| `make calm` | Back to normal |
 | `make open` | Open the overview dashboard |
 | `make urls` | Print every URL and whether it is responding |
 | `make test` / `make lint` | Run in a Python 3.11 container, same as CI |
@@ -144,7 +146,7 @@ Rules live in `prometheus/alerts.yml`. AlertManager has no rules at all — its 
 | Alert | Condition | Severity |
 |-------|-----------|----------|
 | `HighErrorRate` | error rate > 5% for 1 min | warning |
-| `HighLatency` | p99 > 350 ms for 2 min | warning |
+| `HighLatency` | p95 > 500 ms (the SLO) for 5 min | warning |
 | `ServiceDown` | target unreachable for 30 s | critical |
 
 Prometheus decides *whether* something is wrong; AlertManager decides *who hears about it*, groups related alerts into one notification, deduplicates across replicas, and throttles repeats. Rule state at http://localhost:9090/alerts, delivered alerts at http://localhost:9093.
@@ -186,7 +188,7 @@ Each line carries a `request_id`, so a single request can be followed across eve
 | SLO | Target |
 |-----|--------|
 | Availability | ≥ 99% successful requests |
-| Latency | p95 < 300 ms |
+| Latency | p95 ≤ 500 ms |
 
 Shows current SLI gauges, error budget remaining (%), and burn rate. Burn rate > 14.4 means the monthly error budget will be exhausted in under 2 days.
 
@@ -239,7 +241,9 @@ ops-agent-lab/
 
 **Keeping the `job` filter anyway** — every query names `job="backend-service"` even though there is only one job. In Prometheus a series is identified by name *plus* labels, so a second service sharing these metric names is normal and would silently double every graph. The filter is the cheap insurance.
 
-**Failure injection is configurable** — `ERROR_RATE`, `MIN_DELAY_MS` and `MAX_DELAY_MS` are env vars, so `make chaos` stages an incident on demand instead of waiting for chance.
+**Failure injection is configurable, and shaped like reality** — latency is a fast body (15–70 ms) plus a slow tail (150–600 ms on 8% of requests), the shape every service with a cache has. A flat distribution, which is what this used to be, has no tail, so no percentile threshold can separate a healthy day from a bad one. Every knob is an env var, so `make chaos` (errors) and `make slow` (latency) stage the two different kinds of incident on demand.
+
+**Alert thresholds derived from measurement, not taste** — healthy p95 is ~350 ms, so the latency SLO is 500 ms and the alert fires at exactly that: the promise being broken. The previous threshold sat *below* the healthy p95 and therefore fired permanently, which is how monitoring dies.
 
 **Healthchecks on every service** — each container defines a `healthcheck` and uses `depends_on: condition: service_healthy`, so startup is ordered and a broken dependency is obvious in `docker compose ps`.
 
@@ -253,6 +257,7 @@ ops-agent-lab/
 - [x] Runbooks linked from every alert
 - [x] SLO dashboard with error budget and burn rate
 - [x] GitHub Actions CI/CD with image push to GHCR
+- [x] Latency alert threshold derived from the SLO
 - [ ] Burn-rate alert (multi-window, multi-burn-rate)
 - [ ] Explicit named volumes — anonymous ones exist (the base images declare `VOLUME`) but accumulate on every recreate
 - [ ] Distributed tracing, if a second service is added

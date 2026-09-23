@@ -20,8 +20,25 @@ METRICS_PORT = int(os.getenv("METRICS_PORT", "9465"))
 
 # Failure injection knobs — this service is the one that actually misbehaves.
 ERROR_RATE = float(os.getenv("ERROR_RATE", "0.1"))
-MIN_DELAY_MS = int(os.getenv("MIN_DELAY_MS", "20"))
-MAX_DELAY_MS = int(os.getenv("MAX_DELAY_MS", "400"))
+
+# Latency is modelled as a fast body plus a slow tail, the shape every real
+# service has: most requests hit a warm path, a minority pay for a cold cache,
+# a lock, or a slow dependency. A flat distribution (the previous
+# randint(20, 400)) has no tail, so no percentile threshold can separate a
+# healthy day from a bad one — every threshold is either always breached or
+# never breached.
+FAST_MIN_MS = int(os.getenv("FAST_MIN_MS", "15"))
+FAST_MAX_MS = int(os.getenv("FAST_MAX_MS", "70"))
+TAIL_RATE = float(os.getenv("TAIL_RATE", "0.08"))
+TAIL_MIN_MS = int(os.getenv("TAIL_MIN_MS", "150"))
+TAIL_MAX_MS = int(os.getenv("TAIL_MAX_MS", "600"))
+
+
+def _draw_latency_ms() -> int:
+    """Fast path most of the time, slow path occasionally."""
+    if random.random() < TAIL_RATE:
+        return random.randint(TAIL_MIN_MS, TAIL_MAX_MS)
+    return random.randint(FAST_MIN_MS, FAST_MAX_MS)
 LOG_DIR = os.getenv("LOG_DIR", "/var/log/app")
 
 # ── Logging ──────────────────────────────────────────────────────────────────
@@ -58,17 +75,16 @@ _reader = PrometheusMetricReader()
 # well above anything this service actually does, and permanently over the
 # 350 ms HighLatency threshold.
 #
-# These boundaries are dense around the alert threshold (350) and the
-# MAX_DELAY_MS ceiling (400). The 425 boundary exists because measured duration
-# includes framework overhead, so a 400 ms sleep lands slightly above 400 — put
-# nothing between 400 and 500 and the p99 estimate drifts ~45 ms high.
+# Boundaries are dense where the data actually is: tight through the fast body
+# (15–70 ms) so p50 is precise, and spread across the tail (150–600 ms) so p95
+# and p99 are meaningful. Defaults would put the whole fast body in one bucket.
 #
-# Change MAX_DELAY_MS and these need revisiting, or the p99 silently becomes
-# fiction again.
+# Change the latency knobs above and these need revisiting, or the percentiles
+# silently become fiction.
 _latency_buckets = View(
     instrument_name="work_duration_ms",
     aggregation=ExplicitBucketHistogramAggregation(
-        [10, 25, 50, 75, 100, 150, 200, 250, 300, 350, 400, 425, 500]
+        [10, 20, 30, 40, 50, 60, 70, 100, 150, 200, 300, 400, 500, 600, 750, 1000]
     ),
 )
 metrics.set_meter_provider(
@@ -123,7 +139,7 @@ def health() -> dict:
 def process(request: Request):
     t0 = time.time()
 
-    delay_ms = random.randint(MIN_DELAY_MS, MAX_DELAY_MS)
+    delay_ms = _draw_latency_ms()
     time.sleep(delay_ms / 1000)
 
     is_error = random.random() < ERROR_RATE

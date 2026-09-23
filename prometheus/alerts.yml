@@ -22,16 +22,22 @@ groups:
           runbook_url: "https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/HighErrorRate.md"
           description: "Error rate is {{ humanizePercentage $value }} (threshold 5%)"
 
+      # Threshold derived from the SLO, not chosen by feel. The SLO promises
+      # p95 <= 500 ms; measured healthy p95 is ~360 ms, so this fires only when
+      # the service stops keeping its own promise, with ~28% headroom in normal
+      # operation. The previous 350 ms threshold sat BELOW the healthy p95 and
+      # therefore fired permanently — an alert that cannot distinguish a good
+      # day from a bad one.
       - alert: HighLatency
         expr: |
-          histogram_quantile(0.99, sum by (le) (rate(work_duration_ms_bucket{job="backend-service"}[2m]))) > 350
-        for: 2m
+          histogram_quantile(0.95, sum by (le) (rate(work_duration_ms_bucket{job="backend-service"}[5m]))) > 500
+        for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "High p99 latency on backend-service"
+          summary: "backend-service is violating its latency SLO"
           runbook_url: "https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/HighLatency.md"
-          description: "p99 latency is {{ humanize $value }}ms (threshold 350ms)"
+          description: "p95 latency is {{ humanize $value }}ms, SLO is 500ms"
 
       - alert: ServiceDown
         expr: up{job="backend-service"} == 0

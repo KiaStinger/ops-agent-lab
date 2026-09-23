@@ -10,8 +10,12 @@ services:
       # Overridable from the shell so an incident can be staged on demand:
       #   ERROR_RATE=0.5 docker compose up -d backend-service   (or: make chaos)
       - ERROR_RATE=${ERROR_RATE:-0.1}
-      - MIN_DELAY_MS=${MIN_DELAY_MS:-20}
-      - MAX_DELAY_MS=${MAX_DELAY_MS:-400}
+      # Latency shape: fast body + slow tail, like a real service with a cache.
+      - FAST_MIN_MS=${FAST_MIN_MS:-15}
+      - FAST_MAX_MS=${FAST_MAX_MS:-70}
+      - TAIL_RATE=${TAIL_RATE:-0.08}
+      - TAIL_MIN_MS=${TAIL_MIN_MS:-150}
+      - TAIL_MAX_MS=${TAIL_MAX_MS:-600}
       - LOG_DIR=/var/log/app
     volumes:
       # Makes the access log a real file you can open: ./logs/backend-service/access.log

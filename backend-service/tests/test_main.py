@@ -8,8 +8,10 @@ from fastapi.testclient import TestClient
 os.environ.setdefault("METRICS_PORT", "19465")
 os.environ.setdefault("LOG_DIR", "")  # no access.log file during tests
 os.environ.setdefault("ERROR_RATE", "0")
-os.environ.setdefault("MIN_DELAY_MS", "1")
-os.environ.setdefault("MAX_DELAY_MS", "2")
+# Keep the test suite fast: no tail, and a 1–2 ms fast path.
+os.environ.setdefault("FAST_MIN_MS", "1")
+os.environ.setdefault("FAST_MAX_MS", "2")
+os.environ.setdefault("TAIL_RATE", "0")
 
 
 @pytest.fixture(scope="module")

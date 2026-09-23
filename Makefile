@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down wipe restart ps logs open load chaos calm test lint rebuild clean
+.PHONY: help up down wipe restart ps logs open load chaos slow calm test lint rebuild clean
 
 SERVICES  := backend-service
 GRAFANA   := http://localhost:3000
@@ -80,9 +80,13 @@ chaos:  ## Stage an incident — raise backend error rate (CHAOS_RATE, default 0
 	ERROR_RATE=$(CHAOS_RATE) docker compose up -d backend-service
 	@echo "backend-service error rate is now $(CHAOS_RATE) — HighErrorRate should fire within ~1 min"
 
-calm:  ## Restore the normal 10% error rate
-	ERROR_RATE=0.1 docker compose up -d backend-service
-	@echo "backend-service error rate restored to 0.1"
+slow:  ## Stage a LATENCY incident — the tail gets fatter and slower
+	TAIL_RATE=0.4 TAIL_MAX_MS=1200 docker compose up -d backend-service
+	@echo "tail is now 40% of requests, up to 1200ms — HighLatency should fire within ~5 min"
+
+calm:  ## Restore normal error rate AND latency
+	docker compose up -d --force-recreate backend-service
+	@echo "backend-service restored to defaults (10% errors, normal latency)"
 
 # Runs in python:3.11-slim because the pinned OTel protobuf build does not
 # import on newer Pythons. This matches the CI environment exactly.

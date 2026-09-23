@@ -119,7 +119,7 @@
     },
     {
       "id": 2,
-      "title": "Latency SLI — p95 (last 1h)",
+      "title": "Latency SLI — p95 (SLO: 500 ms)",
       "description": "SLO target: p95 < 300ms.",
       "type": "gauge",
       "gridPos": {
@@ -152,7 +152,7 @@
               },
               {
                 "color": "red",
-                "value": 300
+                "value": 500
               }
             ]
           }
