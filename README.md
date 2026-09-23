@@ -29,17 +29,41 @@ Not "I installed Prometheus and Grafana". The things that take judgement:
 
 ## Quick start
 
-**Requires:** Docker (Docker Desktop or OrbStack) and `make`.
+**Requires nothing but Docker** (Docker Desktop or OrbStack) **and `make`.** No
+Python, no virtualenv — the application, the tests and the linter all run in
+containers.
 
 ```bash
 git clone https://github.com/KiaStinger/ops-agent-lab
 cd ops-agent-lab
-make up          # builds and starts 6 containers
-make load        # continuous traffic, in a second terminal
-make open        # opens the dashboard
+
+make up      # ~20 s: pulls base images, builds, starts 6 containers
+make load    # in a SECOND terminal — leave it running
+make open    # opens the dashboard
 ```
 
-`make` with no arguments prints every command and every URL.
+> **The dashboards are empty until traffic runs.** The repository ships no data,
+> and deliberately so — nothing here is pre-recorded. Metrics, logs and alerts
+> all appear within seconds of starting `make load`. If a panel says *No data*,
+> that is almost always the reason, followed by the time range in the top right
+> being wider than the data you have (set it to **Last 15 minutes**).
+
+Everything else is created for you: `logs/` appears on first run, Grafana comes
+up with its datasources and both dashboards already provisioned, and Prometheus
+starts scraping immediately. There is no setup step and nothing to click.
+
+**Healthy looks like this** — useful for telling "working" from "broken":
+
+| | Expected |
+|---|---|
+| `make up` | 6 containers, all `healthy` within ~30 s (`make ps`) |
+| Request rate | ~2.5 rps under `make load` |
+| Error rate | ~10% |
+| p50 / p95 latency | ~47 ms / ~350 ms |
+| Alerts | `HighErrorRate` firing, the other two quiet |
+
+`make` with no arguments prints every command and every URL. `make urls` checks
+which ones are actually responding.
 
 | Service | URL | |
 |---|---|---|
