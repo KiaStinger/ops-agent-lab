@@ -14,7 +14,7 @@ Six containers: the service, Prometheus, AlertManager, Promtail, Loki, Grafana.
 
 The repo previously had a second service and a Tempo tracing backend. Both were removed deliberately — the second service was a prop that existed only to make traces a two-node tree, and with one service a trace is a single span that says nothing a metric doesn't. Their history is in git; see "If tracing comes back" below.
 
-`PLAN.md` (Russian) is the original build plan. It is in `.gitignore` as personal notes, so it is local-only.
+`PLAN.md`, if present locally, is the author's original build plan. It is gitignored and **out of date** — it describes a Tempo tracing phase that was built and later removed. Trust this file and `README.md` over it.
 
 ## Commands
 
@@ -52,11 +52,11 @@ Every defect found in this repo so far has been silent — no error, no log line
 | `isDefault: true` | `grafana/provisioning/datasources/prometheus.yml` | Every dashboard panel empties. Panels carry no datasource uid and resolve to the default. |
 | tag `ops-agent-lab` | both `grafana/dashboards/*.json` | The "Dashboards" dropdown in each dashboard's link bar goes empty. A new dashboard must carry the tag. |
 
-### Histogram buckets are tuned to `MAX_DELAY_MS`
+### Histogram buckets are tuned to the latency profile
 
 A histogram stores per-bucket counts, so `histogram_quantile` can only interpolate *within* the bucket a percentile lands in. `main.py` sets explicit boundaries via an OTel `View`, tight through the fast body (10–70 ms) so p50 is precise and spread across the tail (150–1000 ms) so p95 and p99 mean something. SDK defaults would collapse the entire fast body into one bucket.
 
-**Changing the latency knobs requires revisiting those boundaries**, and the change needs `docker compose down -v` (see above) or old and new bucket series merge.
+**Changing `TAIL_*` or `FAST_*` requires revisiting those boundaries**, and the change needs `make wipe` (see below) or old and new bucket series merge in the TSDB.
 
 ### Structured access log, one line per request
 
@@ -76,7 +76,7 @@ Every query is pinned to `job="backend-service"`. That label is attached by Prom
 
 `docker-compose.yml` declares no volumes, but that does **not** mean state is discarded. The `prom/prometheus` and `grafana/loki` base images declare `VOLUME` in their Dockerfiles, so Docker creates an *anonymous* volume per container. It survives `docker compose up --force-recreate` and plain `docker compose down`, and a fresh one accumulates on every recreate (`docker volume ls` grows without bound).
 
-Only `docker compose down -v` actually wipes. This matters when changing anything that alters a metric's label set — new histogram bucket boundaries, say — because the old series linger in the TSDB and instant queries merge them with the new ones for the length of the lookback window, producing nonsense (a p99 of 10000 ms was how this was discovered). After such a change: `docker compose down -v && make up`.
+Only `make wipe` (`docker compose down -v`) actually wipes. This matters when changing anything that alters a metric's label set — new histogram bucket boundaries, say — because the old series linger in the TSDB and instant queries merge them with the new ones for the length of the lookback window, producing nonsense (a p99 of 10000 ms was how this was discovered). After such a change: `make wipe && make up`.
 
 ### AlertManager is a black hole by design
 
@@ -84,7 +84,7 @@ Only `docker compose down -v` actually wipes. This matters when changing anythin
 
 Every rule carries a `runbook_url` annotation pointing at `runbooks/`; a new rule without one is incomplete.
 
-Rules live in `prometheus/alerts.yml`, not in AlertManager — Prometheus decides *whether* something is wrong, AlertManager decides *who hears about it*. Three rules: `HighErrorRate` (>5% for 1m), `HighLatency` (p95 >500ms for 5m), `ServiceDown` (target unreachable 30s). The latency threshold IS the SLO — measured healthy p95 is ~350 ms, giving ~30% headroom. Do not lower it without re-measuring; the previous 350 ms threshold sat below healthy p95 and fired permanently. The burn-rate alert described in `PLAN.md` Phase 6 was never implemented; burn rate exists only as an SLO dashboard panel.
+Rules live in `prometheus/alerts.yml`, not in AlertManager — Prometheus decides *whether* something is wrong, AlertManager decides *who hears about it*. Three rules: `HighErrorRate` (>5% for 1m), `HighLatency` (p95 >500ms for 5m), `ServiceDown` (target unreachable 30s). The latency threshold IS the SLO — measured healthy p95 is ~350 ms, giving ~30% headroom. Do not lower it without re-measuring; the previous 350 ms threshold sat below healthy p95 and fired permanently. A burn-rate alert is on the roadmap and not implemented; burn rate exists only as an SLO dashboard panel.
 
 ### Deliberate failure injection
 
