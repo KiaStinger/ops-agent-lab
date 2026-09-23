@@ -4,204 +4,241 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-A production-style observability lab: one deliberately-misbehaving FastAPI service, and the stack needed to understand what it is doing.
-Metrics, alerts, structured logs and SLOs — provisioned as code, up with a single `make up`.
+**A production-shaped observability stack around one deliberately-misbehaving service.**
+Metrics, alerts, structured logs, SLOs and runbooks — provisioned as code, up with one `make up`.
+
+The service fails ~10% of requests and has a realistic latency profile, so the
+monitoring has something real to detect. Two commands stage the two kinds of
+incident on demand: `make chaos` breaks it, `make slow` degrades it.
 
 ---
 
-## Why this project is different
+## What this demonstrates
 
-Most junior DevOps portfolios show: *"I ran Prometheus and Grafana."*
+Not "I installed Prometheus and Grafana". The things that take judgement:
 
-| What most juniors have | What this project has |
+| | |
 |---|---|
-| Metrics only | Metrics **and** structured logs, in one Grafana |
-| Grafana set up manually | Grafana provisioned as code — zero clicks |
-| No alerts | Alert rules evaluated by Prometheus, routed by AlertManager |
-| No SLO concept | SLO dashboard with error budget and burn rate |
-| Unstructured logs | JSON access log, one line per request, searchable in Grafana |
-| No CI/CD | GitHub Actions: lint → test → build → push to GHCR |
-
----
-
-## Stack
-
-| Tool | Version | Role |
-|------|---------|------|
-| FastAPI | 0.115 | The service under observation |
-| OpenTelemetry SDK | 1.27 | Metric instrumentation |
-| Prometheus | 2.53 | Metrics storage and alert evaluation |
-| AlertManager | 0.27 | Alert routing, grouping, deduplication |
-| Grafana Loki | 3.0 | Log storage |
-| Promtail | 3.0 | Log shipping (reads Docker stdout) |
-| Grafana | 11.1 | Dashboards over both |
-
----
-
-## Architecture
-
-Two layers. On top, the application. Below, everything that watches it — and the two signals reach their stores by **two different mechanisms**, which is the detail most people miss.
-
-```
-                    ┌──────────────────────────────┐
-  GET /process ───► │  backend-service      :8000  │
-                    │                              │
-                    │  sleeps 20–400 ms at random  │
-                    │  fails ~10% (ERROR_RATE)     │
-                    │                              │
-                    │  the ONLY thing that breaks  │
-                    └──────┬───────────────┬───────┘
-                           │               │
-   ┌───────────────────────┘               └────────────┐
-   │ Prometheus PULLS                       prints to   │
-   │ :9465/metrics every 5s                 stdout      │
-   ▼                                                    ▼
-┌──────────────┐                              ┌──────────────┐
-│  Prometheus  │                              │   Promtail   │
-│    :9090     │                              │ Docker socket│
-│   numbers    │                              └──────┬───────┘
-└──┬────────┬──┘                                     │ push
-   │        │ firing rules                           ▼
-   │        ▼                               ┌──────────────┐
-   │  ┌──────────────┐                      │     Loki     │
-   │  │ AlertManager │                      │    :3100     │
-   │  │    :9093     │                      │    lines     │
-   │  └──────────────┘                      └──────┬───────┘
-   │                                               │
-   └────────────────────┬──────────────────────────┘
-                        ▼
-          ┌──────────────────────────────────────┐
-          │           Grafana  :3000              │
-          │                                       │
-          │  Stores nothing. Asks both backends   │
-          │  at the moment you open a panel.      │
-          └──────────────────────────────────────┘
-```
-
-**Why two mechanisms, not one:**
-
-- **Prometheus pulls.** It scrapes `:9465/metrics` every 5 seconds. Because it initiates the call, a target that stops answering *is* the signal — that is how `ServiceDown` works at all.
-- **Logs are passive.** The service just prints to stdout, exactly like any script, and knows nothing about Loki. Docker captures stdout to a file; Promtail reads it via the Docker socket and pushes to Loki. Swap Loki for anything else and no application code changes.
-
-**Why two stores, not one:** a metric is a number — bytes per sample, cheap to keep for a year, instant to graph, but it can never tell you about one specific request. A log is text — hundreds of bytes per line, kept for weeks, and it can. Neither can do the other's job, which is why they are stored separately.
-
-A third pillar, distributed tracing, answers *where inside a request* the time went. It was built here and then removed: with a single service a trace is one span, which says nothing a metric doesn't. `CLAUDE.md` documents exactly what to restore if a second service ever arrives.
+| **Thresholds derived from data** | The latency alert threshold is the SLO, and the SLO came from measuring the service. An earlier version had a threshold *below* the healthy p95, so it fired permanently — that story is kept in the runbook as a worked example |
+| **Runbooks wired into alerts** | Every rule carries a `runbook_url`. An alert nobody can write a runbook for should not be waking anyone up |
+| **Realistic failure modes** | Latency is a fast body plus a slow tail, the shape every cached service has. A flat distribution has no tail, so no percentile threshold can separate a good day from a bad one |
+| **Everything as code** | Dashboards, datasources, alert rules and scrape config all live in git and are baked into images. Zero manual clicks |
+| **Deliberate scope** | Distributed tracing was built here and then removed, on record and with reasons. Knowing what to leave out is part of the job |
 
 ---
 
 ## Quick start
 
-**Prerequisites:** Docker (Docker Desktop or OrbStack), `make`
+**Requires:** Docker (Docker Desktop or OrbStack) and `make`.
 
 ```bash
 git clone https://github.com/KiaStinger/ops-agent-lab
 cd ops-agent-lab
-make up
+make up          # builds and starts 6 containers
+make load        # continuous traffic, in a second terminal
+make open        # opens the dashboard
 ```
 
-Run `make` with no arguments for the full command list and every URL. The common ones:
+`make` with no arguments prints every command and every URL.
 
-| Command | What it does |
-|---------|--------------|
-| `make up` / `make down` | Start / stop the stack |
-| `make wipe` | Stop and delete stored metrics/logs — needed after changing metric labels |
-| `make load` | Continuous traffic until Ctrl-C |
-| `make chaos` | Stage an ERROR incident — 50% of requests fail |
-| `make slow` | Stage a LATENCY incident — the tail gets fatter and slower |
-| `make calm` | Back to normal |
-| `make open` | Open the overview dashboard |
-| `make urls` | Print every URL and whether it is responding |
-| `make test` / `make lint` | Run in a Python 3.11 container, same as CI |
-| `make rebuild SVC=prometheus` | Rebuild one service after editing its config |
-
-| Service | URL | Notes |
-|---------|-----|-------|
-| Grafana | http://localhost:3000 | `admin` / `admin` (local dev only) |
+| Service | URL | |
+|---|---|---|
+| Grafana | http://localhost:3000 | `admin` / `admin` |
 | Prometheus | http://localhost:9090 | `/alerts` shows rule state |
-| AlertManager | http://localhost:9093 | |
-| Loki | http://localhost:3100 | |
-| backend-service | http://localhost:8000 | `/process` is the endpoint; Swagger at `/docs` |
-
-Grafana opens with datasources and dashboards already configured. Every dashboard carries a link bar to Prometheus, alerts, AlertManager and Loki Explore, so Grafana is the single entry point rather than six ports to memorise.
+| AlertManager | http://localhost:9093 | delivered alerts, silences |
+| Loki | http://localhost:3100 | queried through Grafana |
+| backend-service | http://localhost:8000 | `/process`, Swagger at `/docs` |
 
 ---
 
-## Observability features
+## Architecture
 
-### Metrics — Prometheus + Grafana
+Six containers: one application and five that watch it.
 
-| Metric | Type | Labels | Description |
-|--------|------|--------|-------------|
-| `work_requests_total` | Counter | `status` (ok/error), `job` | Total requests |
-| `work_duration_ms` | Histogram | `status`, `job` | Request duration in milliseconds |
+```mermaid
+flowchart TB
+    APP["<b>backend-service</b> :8000<br/>fails ~10% · slow tail on 8%<br/>the only thing that breaks"]
 
-The `job` label is attached by Prometheus at scrape time, not by the application. Every dashboard panel and alert rule filters on it. That discipline looks redundant with one service and becomes essential the moment there are two: in Prometheus a time series is identified by name **plus** labels, so two services sharing a metric name is normal, and a query without the filter silently sums them.
+    PROM["<b>Prometheus</b> :9090<br/>stores numbers<br/>evaluates alert rules"]
+    AM["<b>AlertManager</b> :9093<br/>groups, deduplicates,<br/>routes, silences"]
+    PT["<b>Promtail</b><br/>reads Docker stdout"]
+    LOKI["<b>Loki</b> :3100<br/>stores log lines"]
+    GRAF["<b>Grafana</b> :3000<br/>stores nothing<br/>asks the other two"]
 
-**Demo Service Overview** shows request rate, error rate and latency percentiles (p50 / p95 / p99).
+    PROM -->|"scrapes :9465<br/>every 5s"| APP
+    APP -->|"prints JSON<br/>to stdout"| PT
+    PT -->|push| LOKI
+    PROM -->|"firing alerts"| AM
+    GRAF -->|PromQL| PROM
+    GRAF -->|LogQL| LOKI
 
-### Alerts — Prometheus evaluates, AlertManager routes
-
-Rules live in `prometheus/alerts.yml`. AlertManager has no rules at all — its config is routing only.
-
-| Alert | Condition | Severity |
-|-------|-----------|----------|
-| `HighErrorRate` | error rate > 5% for 1 min | warning |
-| `HighLatency` | p95 > 500 ms (the SLO) for 5 min | warning |
-| `ServiceDown` | target unreachable for 30 s | critical |
-
-Prometheus decides *whether* something is wrong; AlertManager decides *who hears about it*, groups related alerts into one notification, deduplicates across replicas, and throttles repeats. Rule state at http://localhost:9090/alerts, delivered alerts at http://localhost:9093.
-
-With the default 10% error rate, `HighErrorRate` fires on its own within a minute of starting traffic — nothing needs to be broken by hand.
-
-Each rule carries a `runbook_url` annotation pointing at [`runbooks/`](runbooks/) — a document per alert saying what it means, how to assess scope, and what to do first. The rule this enforces: **an alert nobody can write a runbook for is an alert that should not be waking anyone up.**
-
-> **Note:** The demo AlertManager receiver has no notifier configured, so alerts are visible in the UI but never sent. Production deployments add email, Slack or PagerDuty receivers in `alertmanager/alertmanager.yml`.
-
-### Logs — structured access log → Loki
-
-One JSON line per request, written to stdout and to `./logs/backend-service/access.log`:
-
-```json
-{
-  "asctime": "2026-09-22 22:18:32,983",
-  "levelname": "INFO",
-  "message": "access",
-  "method": "GET",
-  "path": "/process",
-  "status_code": 200,
-  "duration_ms": 298.54,
-  "remote_addr": "192.168.97.1",
-  "request_id": "92bb682a"
-}
+    style APP fill:#c94,stroke:#333,color:#000
+    style GRAF fill:#59a,stroke:#333,color:#fff
 ```
 
-Uvicorn's own plain-text access log is disabled — one parseable line beats two half-useful ones. In **Grafana → Explore → Loki**:
+**Read the arrow directions — they are the point.**
 
-```logql
-{container=~".*backend.*"} | json | status_code >= 500
-```
+- **Prometheus pulls.** It initiates the connection every 5 seconds. Because of
+  that, a target which stops answering *is* the signal: `up == 0` is how
+  `ServiceDown` works without any extra machinery.
+- **Logs are passive.** The application prints to stdout like any script and
+  knows nothing about Loki. Docker captures stdout to a file; Promtail reads it
+  via the Docker socket and pushes. Swap Loki for anything else — no application
+  code changes.
+- **Grafana knows about Prometheus and Loki; neither knows about Grafana.**
+  Delete Grafana and collection and alerting carry on untouched.
 
-Each line carries a `request_id`, so a single request can be followed across every line it produced.
+### Why two stores and not one
 
-### SLO Dashboard
+| | Metric | Log line |
+|---|---|---|
+| Shape | a number over time | text |
+| Cost | bytes per sample | hundreds of bytes per line |
+| Kept for | a year | weeks |
+| Answers | *what* and *when* | *why* |
+| Cannot answer | anything about one specific request | how much time went where |
 
-| SLO | Target |
-|-----|--------|
-| Availability | ≥ 99% successful requests |
-| Latency | p95 ≤ 500 ms |
-
-Shows current SLI gauges, error budget remaining (%), and burn rate. Burn rate > 14.4 means the monthly error budget will be exhausted in under 2 days.
+They do not overlap. Each covers the other's blind spot, which is why a real
+stack carries both.
 
 ---
 
-## CI/CD — GitHub Actions
+## What one request produces
 
-| Workflow | Trigger | Steps |
-|----------|---------|-------|
-| `ci.yml` | Push / PR touching `backend-service/**` | Lint (`ruff`) → test (`pytest`) with pip caching |
-| `cd.yml` | Push to `main` touching `backend-service/**` | Build → push to GHCR with `latest` and SHA tags |
+```mermaid
+flowchart LR
+    REQ["GET /process"] --> LAT["draw latency<br/>92%: 15–70ms<br/>8%: 150–600ms"]
+    LAT --> DICE{"roll<br/>ERROR_RATE"}
+    DICE -->|"90%"| OK["200<br/>{status, delay_ms}"]
+    DICE -->|"10%"| ERR["500<br/>boom"]
+    OK --> MET["counter +1<br/>histogram record"]
+    ERR --> MET
+    MET --> LOG["one JSON access line<br/>method · path · status_code<br/>duration_ms · request_id"]
+    LOG --> OUT1["stdout → Promtail → Loki"]
+    LOG --> OUT2["./logs/backend-service/access.log"]
 
-Both run a `matrix` over the service list, so adding a second service costs one line per workflow rather than a copied job.
+    style ERR fill:#c55,stroke:#333,color:#fff
+```
+
+Two destinations for the same line is a teaching aid, not production practice —
+in containers, stdout alone is the 12-factor answer. The file exists so a human
+can `tail` it. `make tail` follows it.
+
+---
+
+## Metrics
+
+Both defined in `backend-service/main.py` through the OpenTelemetry SDK and
+exposed on a separate port (`:9465`) by `prometheus_client`.
+
+| Metric | Type | Labels |
+|---|---|---|
+| `work_requests_total` | counter | `status` (ok/error), `job` |
+| `work_duration_ms` | histogram | `status`, `job` |
+
+**The `job` label is attached by Prometheus at scrape time, not by the app.**
+Every query filters on it. That looks redundant with one service and is exactly
+what makes adding a second one a one-line change: in Prometheus a series is
+identified by name **plus** labels, so two services sharing a metric name is
+normal, and a query without the filter would silently sum them.
+
+Histogram bucket boundaries are set explicitly — tight through the fast body so
+p50 is precise, spread across the tail so p95 and p99 mean something. Defaults
+would collapse the whole fast body into a single bucket and report a p99 that is
+pure interpolation.
+
+---
+
+## Alerts
+
+Rules live in `prometheus/alerts.yml` and are evaluated by **Prometheus**.
+**AlertManager has no rules at all** — its config is routing only.
+
+```mermaid
+flowchart LR
+    EXPR["expression runs<br/>every 60s"] --> Q{"returned<br/>anything?"}
+    Q -->|"empty"| INACT["Inactive<br/>timer reset"]
+    Q -->|"non-empty"| PEND["Pending<br/>timer running"]
+    PEND -->|"held long enough"| FIRE["Firing"]
+    PEND -->|"became empty"| INACT
+    FIRE -->|"sent"| AM["AlertManager"]
+    FIRE -->|"became empty"| INACT
+
+    style FIRE fill:#c55,stroke:#333,color:#fff
+    style AM fill:#59a,stroke:#333,color:#fff
+```
+
+The surprise in there: **`>` in PromQL is a filter, not a comparison.** It
+returns the series when the condition holds and nothing when it does not. So a
+rule is not "is this true" but "did this query return any rows".
+
+| Alert | Condition | Severity | Runbook |
+|---|---|---|---|
+| `HighErrorRate` | error rate > 5% for 1 min | warning | [📖](runbooks/HighErrorRate.md) |
+| `HighLatency` | p95 > 500 ms (the SLO) for 5 min | warning | [📖](runbooks/HighLatency.md) |
+| `ServiceDown` | target unreachable for 30 s | critical | [📖](runbooks/ServiceDown.md) |
+
+`severity` is not decoration — `critical` means a phone call at night,
+`warning` means a chat message read in the morning.
+
+Each rule carries a `runbook_url` annotation, so the link travels with the
+notification instead of living in someone's memory. See [`runbooks/`](runbooks/).
+
+> The AlertManager receiver has no notifier configured, so alerts are visible in
+> its UI and never sent. Grouping, deduplication and silences all work; delivery
+> is the deliberate gap.
+
+---
+
+## SLOs, and where the threshold came from
+
+| SLO | Target | Healthy reality |
+|---|---|---|
+| Availability | ≥ 99% of requests succeed | ~90% — deliberately violated, the service fails 10% by design |
+| Latency | p95 ≤ 500 ms | ~350 ms |
+
+The latency threshold was derived, not chosen:
+
+```
+measured p50    47 ms
+measured p90   115 ms
+measured p95   350 ms   ← healthy
+measured p99   545 ms
+──────────────────────
+SLO / alert    500 ms   ← ~30% headroom
+```
+
+So the alert means one thing: **the service stopped keeping its own promise.**
+Verified at both ends — `inactive` at p95 342 ms, `firing` at p95 753 ms under
+`make slow`.
+
+The **SLO dashboard** turns that into the language the business speaks: error
+budget remaining and burn rate. Burn rate 10 means the monthly budget is gone in
+three days.
+
+---
+
+## Staging an incident
+
+The point of the lab. Two different failures, two different signatures.
+
+```bash
+make chaos    # 50% of requests fail       → Error Rate climbs, latency unchanged
+make slow     # tail swells to 40% @1.2s   → p95 climbs, error rate unchanged
+make calm     # back to normal
+```
+
+A suggested run, about fifteen minutes:
+
+1. `make load`, then `make open`. Learn what healthy looks like: ~2 rps, ~10%
+   errors, p50 near 47 ms, p95 near 350 ms
+2. `make chaos`. Watch Error Rate move on the dashboard
+3. After a minute, open `:9090/alerts` — `HighErrorRate` goes
+   `Inactive → Pending → Firing`. Then `:9093` to see it delivered
+4. Open the runbook the alert links to and follow it
+5. `make calm`. Note that the alert does **not** clear instantly — the
+   expression uses a rolling window, so bad requests have to age out. Production
+   behaves the same way, and it surprises everyone the first time
 
 ---
 
@@ -209,57 +246,86 @@ Both run a `matrix` over the service list, so adding a second service costs one 
 
 ```
 ops-agent-lab/
-├── backend-service/          # The service under observation
-│   ├── main.py               # OTel metrics, JSON access log, failure injection
-│   ├── requirements.txt
-│   ├── requirements-dev.txt
-│   ├── ruff.toml
+├── backend-service/          the service under observation
+│   ├── main.py               metrics, JSON access log, failure injection
 │   ├── Dockerfile
-│   └── tests/test_main.py
-├── prometheus/               # Scrape config + alert rules
-├── alertmanager/             # Routing only — no rules live here
-├── loki/                     # Log storage
-├── promtail/                 # Log shipping via Docker socket
+│   └── tests/
+├── prometheus/               scrape config + alert rules
+├── alertmanager/             routing only — no rules here
+├── loki/                     log storage
+├── promtail/                 log shipping via the Docker socket
 ├── grafana/
-│   ├── provisioning/         # Datasources and dashboard provider, as code
-│   └── dashboards/           # overview.json, slo.json
-├── runbooks/                 # One per alert — what to do when it fires
-├── .github/workflows/        # ci.yml, cd.yml
+│   ├── provisioning/         datasources + dashboard provider, as code
+│   └── dashboards/           overview.json, slo.json
+├── runbooks/                 one per alert, linked from the rule
+├── .github/workflows/        ci.yml (lint + test), cd.yml (build + push GHCR)
 ├── docker-compose.yml
-└── Makefile                  # Every operation, plus every URL
+└── Makefile                  every operation, and every URL
 ```
 
 ---
 
 ## Design decisions
 
-**Configs baked into Docker images** — each service `COPY`s its config in rather than bind-mounting it. Avoids Docker Desktop file-sharing issues and makes the stack portable. The cost: after editing a config you must rebuild (`make rebuild SVC=...`), because a restart will not pick it up.
+**Configs baked into images, not bind-mounted.** Each service `COPY`s its config
+in. Avoids Docker Desktop file-sharing problems and makes the stack portable.
+The cost is real and worth stating: after editing a config you must rebuild
+(`make rebuild SVC=...`); a restart silently does nothing.
 
-**Grafana provisioning as code** — datasources and dashboards are YAML and JSON in the repo, copied into the Grafana image. Reproducible, reviewable in a pull request, and impossible to lose by deleting a container.
+**Grafana provisioned as code.** Datasources and dashboards are YAML and JSON in
+git, copied into the image. Reviewable in a pull request, reproducible anywhere,
+impossible to lose by deleting a container.
 
-**One service, and no tracing** — earlier versions had an edge service in front and a Tempo backend behind, so traces formed a two-node tree. Both were removed: the extra service was a prop, and with one service a trace is a single span that says nothing a metric doesn't. What it cost in impressiveness it bought back in a stack you can hold in your head. `CLAUDE.md` documents exactly what to restore, and the `job`-label filter kept in every query is what makes that a small change rather than a rewrite.
+**One service, and no tracing.** Earlier versions had an edge service in front
+and a Tempo backend behind, so traces formed a two-node tree. Both were removed:
+the extra service was a prop, and with one service a trace is a single span that
+says nothing a metric doesn't. `CLAUDE.md` documents precisely what to restore —
+including the two instrumentation calls whose ordering silently breaks trace
+context, and the `\s*` in the log regex that kept the trace link from ever
+appearing.
 
-**Keeping the `job` filter anyway** — every query names `job="backend-service"` even though there is only one job. In Prometheus a series is identified by name *plus* labels, so a second service sharing these metric names is normal and would silently double every graph. The filter is the cheap insurance.
+**Failure injection shaped like reality.** Latency is a fast body plus a slow
+tail because that is what services with caches do. Every knob is an env var, so
+incidents are staged on demand rather than waited for.
 
-**Failure injection is configurable, and shaped like reality** — latency is a fast body (15–70 ms) plus a slow tail (150–600 ms on 8% of requests), the shape every service with a cache has. A flat distribution, which is what this used to be, has no tail, so no percentile threshold can separate a healthy day from a bad one. Every knob is an env var, so `make chaos` (errors) and `make slow` (latency) stage the two different kinds of incident on demand.
+**Healthchecks and ordered startup.** Every container defines a `healthcheck`
+and uses `depends_on: condition: service_healthy`, so a broken dependency is
+visible in `docker compose ps` rather than as a mysterious failure downstream.
 
-**Alert thresholds derived from measurement, not taste** — healthy p95 is ~350 ms, so the latency SLO is 500 ms and the alert fires at exactly that: the promise being broken. The previous threshold sat *below* the healthy p95 and therefore fired permanently, which is how monitoring dies.
+---
 
-**Healthchecks on every service** — each container defines a `healthcheck` and uses `depends_on: condition: service_healthy`, so startup is ordered and a broken dependency is obvious in `docker compose ps`.
+## Known gaps
+
+Stated rather than hidden — each is a deliberate stopping point.
+
+- **Alerts are never delivered.** The AlertManager receiver has no notifier.
+- **`HighErrorRate` fires in normal operation.** The designed 10% failure rate
+  exceeds its own 5% threshold. Honest for a lab where the point is to see
+  alerts fire; wrong for anything real.
+- **No named volumes.** The base images declare `VOLUME`, so anonymous volumes
+  exist and accumulate on every recreate. `make wipe` clears them.
+- **Availability SLO is violated by design** — the service fails 10% against a
+  99% target.
 
 ---
 
 ## Roadmap
 
-- [x] Grafana provisioning (dashboards as code)
-- [x] AlertManager with alert rules
+- [x] Grafana provisioning — dashboards and datasources as code
+- [x] Alert rules in Prometheus, routed through AlertManager
 - [x] Structured JSON access log shipped to Loki
-- [x] Runbooks linked from every alert
 - [x] SLO dashboard with error budget and burn rate
 - [x] GitHub Actions CI/CD with image push to GHCR
+- [x] Runbook per alert, linked from the rule
 - [x] Latency alert threshold derived from the SLO
 - [ ] Burn-rate alert (multi-window, multi-burn-rate)
-- [ ] Explicit named volumes — anonymous ones exist (the base images declare `VOLUME`) but accumulate on every recreate
-- [ ] Distributed tracing, if a second service is added
-- [ ] Helm chart for Kubernetes deployment
+- [ ] A real AlertManager receiver so delivery can be seen end to end
+- [ ] Explicit named volumes
+- [ ] Helm chart for Kubernetes
 - [ ] GitOps with ArgoCD
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
