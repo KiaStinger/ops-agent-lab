@@ -137,8 +137,11 @@ episodes:  ## List recently delivered lab episodes and runbooks
 
 .PHONY: correlate
 correlate:  ## Summarize backend access logs for the newest episode
+.PHONY: diagnose
+diagnose:  ## Combine episode logs, backend starts and historical Prometheus checks
+correlate diagnose:
 	@project=$$(docker compose config --format json | python3 -c 'import sys,json; print(json.load(sys.stdin)["name"])') && \
-	docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/correlate.py --project "$$project"
+	docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/correlate.py --project "$$project" $(if $(filter diagnose,$@),--diagnose)
 
 .PHONY: record-deployment
 record-deployment:  ## Record the current backend start in the local ledger

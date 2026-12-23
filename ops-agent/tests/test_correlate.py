@@ -84,3 +84,33 @@ def test_cli(monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO("[]"))
     with pytest.raises(SystemExit):
         cli.main()
+
+
+def test_diagnose_partial_data(monkeypatch, capsys, tmp_path):
+    import io
+    import sys
+    import correlate as cli
+
+    monkeypatch.setenv("PROMETHEUS_URL", "http://private.example")
+    monkeypatch.setattr(sys, "argv", ["correlate", "--project", "lab", "--diagnose",
+                                      "--history", str(tmp_path / "missing")])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([RECORD])))
+    with patch("correlate.urlopen", side_effect=TimeoutError), patch("investigate.urlopen") as http:
+        http.return_value.__enter__.return_value.read.side_effect = [
+            json.dumps({"status": "success", "data": {"result": [{"value": [stamp, val]}]}})
+            for stamp, val in [(LO // 10**9, "1"), (HI // 10**9, "700"), (LO // 10**9, "NaN")]]
+        assert cli.main() == 2
+    out = capsys.readouterr().out
+    assert "private.example" not in out and "untrusted" not in out
+    report = json.loads(out)
+    assert report["state"] == "unavailable" and report["deployments"]["state"] == "missing"
+    assert report["alertmanager_status"] == "resolved"
+    assert report["runbook"] == "runbooks/HighLatency.md" and report["next_check"]
+    assert parse_qs(urlsplit(report["loki_path"]).query)["start"] == [str(LO)]
+    checks = report["metrics"]["checks"]
+    assert checks["ServiceDown"]["state"] == "within_limit"
+    assert checks["HighLatency"]["state"] == checks["HighErrorRate"]["state"] == "unknown"
+    assert len(http.call_args_list) == len(checks) == 3
+    for call, check in zip(http.call_args_list, checks.values()):
+        assert call.args[0] == "http://private.example" + check["path"]
+        assert parse_qs(urlsplit(check["path"]).query) == {"time": [START], "query": [check["promql"]]}
