@@ -48,6 +48,14 @@ if __name__ == "__main__":
             input=json.dumps(records), text=True, capture_output=True, check=True)
         report = json.loads(result.stdout)
         if report.get("requests") == 5:
+            history = report["deployments"]
+            assert history["state"] == "observed"
+            latest = history["events"][-1]
+            assert latest["phase"] == "before"
+            container = subprocess.check_output(
+                ["docker", "compose", "ps", "-q", "backend-service"], text=True).strip()
+            assert latest["image"] == subprocess.check_output(
+                ["docker", "inspect", "--format", "{{.Image}}", container], text=True).strip()
             assert report["http_5xx"] == codes.count(500)
             print("Matched all five in-window requests and their HTTP error count.")
             break

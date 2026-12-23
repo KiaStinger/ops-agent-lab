@@ -46,6 +46,7 @@ urls:  ## Print just the URLs (also checks which are responding)
 
 up:  ## Build and start the whole stack
 	docker compose up --build -d
+	@python3 ops-agent/deployments.py $@ || echo "Warning: backend history unavailable" >&2
 
 down:  ## Stop the stack (anonymous volumes survive — use wipe to clear them)
 	docker compose down
@@ -55,6 +56,7 @@ wipe:  ## Stop AND delete stored metrics/logs — needed after changing metric l
 
 restart:  ## Restart every service
 	docker compose restart
+	@python3 ops-agent/deployments.py $@ || echo "Warning: backend history unavailable" >&2
 
 ps:  ## Show container health
 	docker compose ps
@@ -78,14 +80,17 @@ load:  ## Generate continuous traffic until Ctrl-C
 
 chaos:  ## Stage an incident — raise backend error rate (CHAOS_RATE, default 0.5)
 	ERROR_RATE=$(CHAOS_RATE) docker compose up -d backend-service
+	@python3 ops-agent/deployments.py $@ || echo "Warning: backend history unavailable" >&2
 	@echo "backend-service error rate is now $(CHAOS_RATE) — HighErrorRate should fire within ~1 min"
 
 slow:  ## Stage a LATENCY incident — the tail gets fatter and slower
 	TAIL_RATE=0.4 TAIL_MAX_MS=1200 docker compose up -d backend-service
+	@python3 ops-agent/deployments.py $@ || echo "Warning: backend history unavailable" >&2
 	@echo "tail is now 40% of requests, up to 1200ms — HighLatency should fire within ~5 min"
 
 calm:  ## Restore normal error rate AND latency
 	docker compose up -d --force-recreate backend-service
+	@python3 ops-agent/deployments.py $@ || echo "Warning: backend history unavailable" >&2
 	@echo "backend-service restored to defaults (10% errors, normal latency)"
 
 # Runs in python:3.11-slim because the pinned OTel protobuf build does not
@@ -108,6 +113,7 @@ lint:  ## Run ruff against the service
 rebuild:  ## Rebuild one service after a config edit, e.g. make rebuild SVC=prometheus
 	@test -n "$(SVC)" || (echo "usage: make rebuild SVC=<service>"; exit 1)
 	docker compose up -d --build $(SVC)
+	@if [ "$(SVC)" = backend-service ]; then python3 ops-agent/deployments.py $@ || echo "Warning: backend history unavailable" >&2; fi
 
 clean:  ## Remove local Python caches
 	find . -type d \( -name __pycache__ -o -name .pytest_cache -o -name .ruff_cache \) \
@@ -133,3 +139,7 @@ episodes:  ## List recently delivered lab episodes and runbooks
 correlate:  ## Summarize backend access logs for the newest episode
 	@project=$$(docker compose config --format json | python3 -c 'import sys,json; print(json.load(sys.stdin)["name"])') && \
 	docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/correlate.py --project "$$project"
+
+.PHONY: record-deployment
+record-deployment:  ## Record the current backend start in the local ledger
+	@python3 ops-agent/deployments.py
