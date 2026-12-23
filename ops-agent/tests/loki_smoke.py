@@ -1,0 +1,56 @@
+"""Exercise Compose delivery and log selection with a synthetic episode."""
+import json
+import os
+import subprocess
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+from webhook_smoke import send, wait_for
+
+
+def traffic():
+    port = int(os.getenv("LAB_BACKEND_PORT", "8000"))
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/process", timeout=5) as response:
+            return response.status
+    except HTTPError as exc:
+        if exc.code != 500:
+            raise
+        return exc.code
+
+
+if __name__ == "__main__":
+    traffic()  # outside the episode
+    time.sleep(0.2)
+    now = datetime.now(timezone.utc)
+    start = now.replace(microsecond=now.microsecond // 1000 * 1000)
+    labels = {"alertname": "HighLatency", "scenario": uuid.uuid4().hex}
+    send(labels, start, now + timedelta(minutes=3))
+    fingerprint = wait_for(start, "firing")
+    codes = [traffic() for _ in range(5)]
+    time.sleep(1)
+    end = datetime.now(timezone.utc)
+    traffic()  # outside the episode
+    time.sleep(0.2)
+    send(labels, start, end)
+    assert wait_for(start, "resolved") == fingerprint
+    records = json.loads(subprocess.check_output(
+        ["docker", "compose", "exec", "-T", "receiver", "python", "receiver.py", "list"]))
+    project = json.loads(subprocess.check_output(
+        ["docker", "compose", "config", "--format", "json"]))["name"]
+    for _ in range(15):
+        result = subprocess.run(
+            ["python3", "ops-agent/correlate.py", "--project", project,
+             "--fingerprint", fingerprint, "--starts-at", start.isoformat()],
+            input=json.dumps(records), text=True, capture_output=True, check=True)
+        report = json.loads(result.stdout)
+        if report.get("requests") == 5:
+            assert report["http_5xx"] == codes.count(500)
+            print("Matched all five in-window requests and their HTTP error count.")
+            break
+        time.sleep(2)
+    else:
+        raise AssertionError(f"Unexpected data: {report['state']} count={report.get('requests')}")
