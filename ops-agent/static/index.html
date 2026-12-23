@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI DevOps Agent</title>
+  <style>
+    :root {
+      --bg:           #0d1117;
+      --surface:      #161b22;
+      --surface2:     #1c2128;
+      --border:       #30363d;
+      --text:         #e6edf3;
+      --muted:        #8b949e;
+      --blue:         #1f6feb;
+      --blue-bright:  #388bfd;
+      --green:        #238636;
+      --green-bright: #3fb950;
+      --amber:        #9e6a03;
+      --amber-bright: #d29922;
+      --red:          #da3633;
+      --purple:       #6e40c9;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ──────────────────────────────────────────── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .logo { font-size: 22px; line-height: 1; }
+    .brand { display: flex; flex-direction: column; }
+    .brand-name  { font-size: 15px; font-weight: 600; letter-spacing: -0.3px; }
+    .brand-sub   { font-size: 11px; color: var(--muted); }
+
+    .status {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--green-bright);
+      transition: background 0.3s;
+    }
+    .dot.off      { background: var(--red); }
+    .dot.thinking { background: var(--amber-bright); animation: blink 0.9s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.25} }
+    .status-text { font-size: 12px; color: var(--muted); }
+
+    /* ── Chat ────────────────────────────────────────────── */
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 20px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      scroll-behavior: smooth;
+    }
+    #chat::-webkit-scrollbar { width: 5px; }
+    #chat::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .row {
+      display: flex;
+      max-width: 800px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .row.user  { justify-content: flex-end; }
+    .row.agent { justify-content: flex-start; }
+
+    /* user bubble */
+    .user-bubble {
+      background: var(--blue);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 18px 18px 4px 18px;
+      max-width: 72%;
+      line-height: 1.55;
+      word-break: break-word;
+      font-size: 14px;
+    }
+
+    /* agent event stream */
+    .agent-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* thinking */
+    .thinking {
+      padding: 8px 14px;
+      border-left: 2px solid var(--amber-bright);
+      background: rgba(158,106,3,.12);
+      border-radius: 0 6px 6px 0;
+      font-size: 13px;
+      font-style: italic;
+      color: var(--amber-bright);
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* tool card */
+    .tool-card {
+      border: 1px solid var(--green);
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    .tool-head {
+      background: rgba(35,134,54,.14);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      transition: background .15s;
+    }
+    .tool-head:hover { background: rgba(35,134,54,.22); }
+    .tool-icon { font-size: 14px; flex-shrink: 0; }
+    .tool-name { font-family: 'SF Mono', 'Fira Code', monospace; color: var(--green-bright); font-weight: 600; }
+    .tool-chevron { margin-left: auto; color: var(--muted); font-size: 11px; transition: transform .2s; }
+    .tool-card.open .tool-chevron { transform: rotate(180deg); }
+
+    .tool-body { display: none; padding: 10px 12px; }
+    .tool-card.open .tool-body { display: block; }
+
+    .field-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      margin-top: 8px;
+    }
+    .field-label:first-child { margin-top: 0; }
+
+    .code-block {
+      font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: var(--text);
+      line-height: 1.5;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+    .code-block::-webkit-scrollbar { width: 4px; height: 4px; }
+    .code-block::-webkit-scrollbar-thumb { background: var(--border); }
+
+    .running-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--muted);
+      font-style: italic;
+      font-size: 12px;
+      padding: 4px 0;
+    }
+    .spin {
+      width: 10px; height: 10px;
+      border: 2px solid var(--border);
+      border-top-color: var(--green-bright);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* final answer */
+    .answer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      line-height: 1.7;
+      font-size: 14px;
+    }
+    .answer h1, .answer h2, .answer h3 { margin: 12px 0 5px; color: var(--text); }
+    .answer p  { margin-bottom: 8px; }
+    .answer ul, .answer ol { padding-left: 22px; margin-bottom: 8px; }
+    .answer li { margin-bottom: 3px; }
+    .answer code {
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(110,64,201,.2);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .answer pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin: 6px 0;
+    }
+    .answer pre code { background: none; padding: 0; }
+    .answer table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+    .answer th, .answer td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; }
+    .answer th { background: rgba(255,255,255,.05); }
+    .answer strong { color: #fff; }
+
+    /* meta row (tokens + report) */
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .token-pill {
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 3px 10px;
+    }
+    .report-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--blue-bright);
+      background: var(--surface);
+      border: 1px solid var(--blue-bright);
+      border-radius: 20px;
+      padding: 3px 12px;
+      text-decoration: none;
+      transition: background .15s;
+    }
+    .report-btn:hover { background: rgba(56,139,253,.15); }
+
+    /* typing dots */
+    .typing {
+      display: flex;
+      gap: 4px;
+      padding: 6px 2px;
+      align-items: center;
+    }
+    .typing span {
+      width: 6px; height: 6px;
+      background: var(--muted);
+      border-radius: 50%;
+      animation: bounce 1.1s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: .18s; }
+    .typing span:nth-child(3) { animation-delay: .36s; }
+    @keyframes bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-5px)} }
+
+    /* error */
+    .error-block {
+      font-size: 13px;
+      color: #f85149;
+      border: 1px solid #f85149;
+      border-radius: 6px;
+      padding: 8px 12px;
+    }
+
+    /* ── Specialist sub-agent ────────────────────────────────── */
+    .specialist-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: rgba(110,64,201,.13);
+      border-left: 2px solid var(--purple);
+      border-radius: 0 6px 6px 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #b392f0;
+      letter-spacing: .2px;
+    }
+    .specialist-events {
+      padding-left: 14px;
+      border-left: 1px solid rgba(110,64,201,.35);
+      margin-left: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .specialist-events .tool-card { border-color: #6e40c9; }
+    .specialist-events .tool-head { background: rgba(110,64,201,.12); }
+    .specialist-events .tool-name { color: #b392f0; }
+    .specialist-events .thinking  { border-color: var(--purple); color: #b392f0; background: rgba(110,64,201,.08); }
+    .specialist-events .answer    { border-color: rgba(110,64,201,.35); background: rgba(110,64,201,.06); }
+
+    /* ── Welcome ─────────────────────────────────────────── */
+    #welcome {
+      max-width: 560px;
+      margin: auto;
+      text-align: center;
+      padding: 32px 16px;
+    }
+    #welcome h2 { font-size: 22px; margin-bottom: 8px; }
+    #welcome p  { font-size: 14px; color: var(--muted); line-height: 1.6; }
+    .chips { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .chip:hover { border-color: var(--blue-bright); color: var(--blue-bright); }
+
+    /* ── Input bar ───────────────────────────────────────── */
+    #bar {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    #inp {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+      max-height: 130px;
+      line-height: 1.5;
+      transition: border-color .2s;
+    }
+    #inp:focus  { border-color: var(--blue-bright); }
+    #inp::placeholder { color: var(--muted); }
+    #inp:disabled { opacity: .5; }
+    #btn {
+      background: var(--blue);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background .15s;
+    }
+    #btn:hover    { background: var(--blue-bright); }
+    #btn:disabled { background: var(--border); cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="logo">🤖</span>
+  <div class="brand">
+    <span class="brand-name">AI DevOps Agent</span>
+    <span class="brand-sub">ReAct loop · Kubernetes · CI/CD</span>
+  </div>
+  <div class="status">
+    <div class="dot off" id="dot"></div>
+    <span class="status-text" id="status-text">Connecting…</span>
+  </div>
+</header>
+
+<div id="chat">
+  <div id="welcome">
+    <h2>What can I help you with?</h2>
+    <p>Ask about backend-service. The default profile can read three Prometheus signals.</p>
+    <div class="chips">
+      <span class="chip" onclick="useExample(this)">Check backend-service latency, errors and scrape health</span>
+    </div>
+  </div>
+</div>
+
+<div id="bar">
+  <textarea id="inp" rows="1" placeholder="Ask about your infrastructure…"></textarea>
+  <button id="btn" onclick="send()">Send</button>
+</div>
+
+<script>
+
+  // ── State ──────────────────────────────────────────────────
+  let ws               = null;
+  let busy             = false;
+  let stream           = null;   // current .agent-stream div
+  let lastCard         = null;   // last .tool-card (to attach result)
+  let specialistTarget = null;   // .specialist-events div while a specialist is active
+
+  // Where to append new content: inside specialist section or main stream.
+  function renderTarget() { return specialistTarget || stream; }
+
+  // ── WebSocket ──────────────────────────────────────────────
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+    ws.onopen    = () => setStatus('idle',   'Connected');
+    ws.onclose   = () => { setStatus('off',  'Disconnected'); setTimeout(connect, 3000); };
+    ws.onerror   = () =>   setStatus('off',  'Error');
+    ws.onmessage = (e) => handle(JSON.parse(e.data));
+  }
+
+  function setStatus(state, label) {
+    document.getElementById('dot').className = 'dot' + (state === 'idle' ? '' : ' ' + state);
+    document.getElementById('status-text').textContent = label;
+  }
+
+  // ── Event handler ──────────────────────────────────────────
+  function handle(ev) {
+    switch (ev.type) {
+
+      case 'specialist_start': {
+        ensureStream();
+        removeTyping();
+        const banner = mk('div', 'specialist-banner');
+        banner.innerHTML = `<span>${esc(ev.emoji)}</span><span>${esc(ev.label)}</span>`;
+        const eventsDiv = mk('div', 'specialist-events');
+        stream.appendChild(banner);
+        stream.appendChild(eventsDiv);
+        specialistTarget = eventsDiv;
+        break;
+      }
+
+      case 'specialist_end':
+        specialistTarget = null;
+        lastCard = null;   // close any open tool card from the specialist
+        break;
+
+      case 'thinking':
+        ensureStream();
+        removeTyping();
+        const t = mk('div', 'thinking');
+        t.textContent = ev.text;
+        renderTarget().appendChild(t);
+        break;
+
+      case 'tool_call':
+        ensureStream();
+        removeTyping();
+        lastCard = mkToolCard(ev.tool, ev.params);
+        renderTarget().appendChild(lastCard);
+        break;
+
+      case 'tool_result':
+        if (lastCard) fillResult(lastCard, ev.result, ev.truncated);
+        break;
+
+      case 'answer':
+        ensureStream();
+        removeTyping();
+        const ans = mk('div', 'answer');
+        ans.textContent = ev.text || "";
+        renderTarget().appendChild(ans);
+        break;
+
+      case 'tokens': {
+        ensureStream();
+        if (specialistTarget) break;   // specialist tokens are noise — skip
+        const meta = mk('div', 'meta-row');
+        const pill = mk('span', 'token-pill');
+        pill.textContent = `↑${ev.input} ↓${ev.output} tokens`;
+        meta.appendChild(pill);
+        stream.appendChild(meta);
+        stream._meta = meta;
+        break;
+      }
+
+      case 'report': {
+        ensureStream();
+        const meta = stream._meta || stream;
+        const a = document.createElement('a');
+        a.className = 'report-btn';
+        a.href = ev.url;
+        a.target = '_blank';
+        a.innerHTML = '📊 View Report';
+        meta.appendChild(a);
+        break;
+      }
+
+      case 'error':
+        ensureStream();
+        removeTyping();
+        const err = mk('div', 'error-block');
+        err.textContent = '⚠ ' + ev.text;
+        renderTarget().appendChild(err);
+        break;
+
+      case 'done':
+        removeTyping();
+        setBusy(false);
+        stream           = null;
+        lastCard         = null;
+        specialistTarget = null;
+        break;
+    }
+
+    scroll();
+  }
+
+  // ── DOM helpers ────────────────────────────────────────────
+  function ensureStream() {
+    if (stream) return;
+    const row = mk('div', 'row agent');
+    stream = mk('div', 'agent-stream');
+    // typing indicator shown while agent hasn't produced anything yet
+    const typing = mk('div', 'typing');
+    typing.id = 'typing';
+    typing.innerHTML = '<span></span><span></span><span></span>';
+    stream.appendChild(typing);
+    row.appendChild(stream);
+    chat().appendChild(row);
+  }
+
+  function removeTyping() {
+    const t = document.getElementById('typing');
+    if (t) t.remove();
+  }
+
+  function mkToolCard(toolName, params) {
+    const card = mk('div', 'tool-card open');
+    const head = mk('div', 'tool-head');
+    head.innerHTML =
+      `<span class="tool-icon">⚙</span>` +
+      `<span class="tool-name">${esc(toolName)}</span>` +
+      `<span class="tool-chevron">▾</span>`;
+    head.addEventListener('click', () => card.classList.toggle('open'));
+
+    const body = mk('div', 'tool-body');
+
+    const lp = mk('div', 'field-label'); lp.textContent = 'Parameters';
+    const pre = mk('div', 'code-block');
+    pre.textContent = JSON.stringify(params, null, 2);
+
+    const lr = mk('div', 'field-label'); lr.textContent = 'Result';
+    const running = mk('div', 'running-badge');
+    running.innerHTML = '<div class="spin"></div> Running…';
+    running.id = 'running-' + Math.random().toString(36).slice(2);
+
+    body.append(lp, pre, lr, running);
+    card.append(head, body);
+
+    // store reference to result placeholder
+    card._runningId = running.id;
+    return card;
+  }
+
+  function fillResult(card, result, truncated) {
+    const running = document.getElementById(card._runningId);
+    if (!running) return;
+    const block = mk('div', 'code-block');
+    block.textContent = result + (truncated ? '\n… (truncated)' : '');
+    running.replaceWith(block);
+    // auto-collapse large results
+    if (result.length > 500) card.classList.remove('open');
+  }
+
+  function mk(tag, cls) {
+    const el = document.createElement(tag.split('.')[0]);
+    if (cls) el.className = cls;
+    return el;
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function chat() { return document.getElementById('chat'); }
+  function scroll() {
+    const c = chat();
+    c.scrollTop = c.scrollHeight;
+  }
+
+  // ── Send ───────────────────────────────────────────────────
+  function send() {
+    const inp  = document.getElementById('inp');
+    const text = inp.value.trim();
+    if (!text || busy || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    // hide welcome on first message
+    const welcome = document.getElementById('welcome');
+    if (welcome) welcome.remove();
+
+    // user bubble
+    const row    = mk('div', 'row user');
+    const bubble = mk('div', 'user-bubble');
+    bubble.textContent = text;
+    row.appendChild(bubble);
+    chat().appendChild(row);
+
+    inp.value = '';
+    inp.style.height = 'auto';
+
+    stream   = null;
+    lastCard = null;
+    setBusy(true);
+
+    ws.send(JSON.stringify({ message: text }));
+    scroll();
+  }
+
+  function useExample(el) {
+    document.getElementById('inp').value = el.textContent;
+    send();
+  }
+
+  function setBusy(b) {
+    busy = b;
+    document.getElementById('btn').disabled = b;
+    document.getElementById('inp').disabled = b;
+    setStatus(b ? 'thinking' : 'idle', b ? 'Running…' : 'Connected');
+  }
+
+  // ── Auto-resize textarea ───────────────────────────────────
+  document.getElementById('inp').addEventListener('input', function () {
+    this.style.height = 'auto';
+    this.style.height = Math.min(this.scrollHeight, 130) + 'px';
+  });
+
+  document.getElementById('inp').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+
+  connect();
+</script>
+</body>
+</html>

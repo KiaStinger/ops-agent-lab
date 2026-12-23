@@ -8,7 +8,7 @@
 | **Fires after** | 5 minutes above threshold |
 | **Expression** | `histogram_quantile(0.95, sum by (le) (rate(work_duration_ms_bucket{job="backend-service"}[5m]))) > 500` |
 
-**What users experience:** nothing fails, but the slowest 1% wait longer than
+**What users experience:** nothing fails, but the slowest requests take longer than
 promised. Slow is a different failure from broken, and it is the one users
 complain about without filing a bug.
 

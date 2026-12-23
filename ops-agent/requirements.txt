@@ -1,0 +1,71 @@
+# =====================================================
+# Зависимости AI DevOps Agent
+# =====================================================
+# Установка: pip install -r requirements.txt
+# Рекомендуется использовать виртуальное окружение:
+#   python -m venv venv
+#   source venv/bin/activate  (Linux/Mac)
+#   pip install -r requirements.txt
+# =====================================================
+
+# Загрузка переменных окружения из .env файла.
+python-dotenv>=1.0
+
+# --- Блок 1: Ядро агента ---
+# Google Gemini SDK (recommended free provider — no credit card required)
+# Get a free key at https://aistudio.google.com/apikey
+google-genai>=1.0
+
+# Anthropic Claude SDK (optional — requires paid API credits)
+anthropic>=0.39.0
+groq>=1.7,<2
+
+# Библиотека валидации данных. Используем для:
+# - описания параметров tools (автогенерация JSON Schema)
+# - валидации входных данных от Claude
+pydantic>=2.0
+
+# Работа с YAML-файлами (конфиги, манифесты OpenShift, playbooks).
+pyyaml>=6.0
+
+# Красивый вывод в терминал: таблицы, прогресс-бары, подсветка.
+# Необязательно, но сильно улучшает UX агента.
+rich>=13.0
+
+# Шаблонизатор. Генерируем Jenkinsfile, playbooks, манифесты
+# из Jinja2-шаблонов, подставляя переменные.
+jinja2>=3.1
+
+# --- Блок 2: Jenkins ---
+# Python-клиент для Jenkins REST API.
+# Создание jobs, запуск билдов, чтение логов.
+python-jenkins>=1.8
+
+# --- Блок 3: Ansible ---
+# Программный запуск Ansible playbooks из Python.
+# Не нужно вызывать ansible-playbook через shell — всё через API.
+ansible-runner>=2.3
+
+# --- Блок 4: Мониторинг ---
+# Клиент для Prometheus HTTP API.
+# PromQL-запросы, получение метрик, проверка здоровья.
+prometheus-api-client>=0.5
+
+# HTTP-клиент для Grafana API (создание дашбордов, datasources).
+requests>=2.31
+
+# --- Блок 5: OpenShift / Kubernetes ---
+# Официальный Python-клиент для Kubernetes API.
+# OpenShift — это надмножество Kubernetes, поэтому этот клиент
+# работает для большинства операций.
+kubernetes>=28.0
+
+# Клиент для OpenShift-специфичных ресурсов
+# (Route, DeploymentConfig, BuildConfig и т.д.)
+openshift-client>=1.0
+
+# --- Блок 6: Web UI ---
+# ASGI-фреймворк для веб-интерфейса агента.
+fastapi>=0.109
+# ASGI-сервер. [standard] включает uvloop + websockets.
+uvicorn[standard]>=0.27

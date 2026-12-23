@@ -1,0 +1,4 @@
+# Report Service
+flask>=3.0             # Web-фреймворк (простой, с Jinja2-шаблонами)
+requests>=2.31         # HTTP-клиент (синхронный, для Flask достаточно)
+prometheus-client>=0.19
