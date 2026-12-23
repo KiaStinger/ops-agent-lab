@@ -4,10 +4,12 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
+      - series: 'work_duration_ms_bucket{job="backend-service",le="250"}'
+        values: '0+0x7 100+100x4'
       - series: 'work_duration_ms_bucket{job="backend-service",le="1000"}'
-        values: '0+100x8'
+        values: '0+100x12'
       - series: 'work_duration_ms_bucket{job="backend-service",le="+Inf"}'
-        values: '0+100x8'
+        values: '0+100x12'
     alert_rule_test:
       - eval_time: 5m
         alertname: HighLatency
@@ -19,5 +21,14 @@ tests:
               severity: warning
             exp_annotations:
               summary: backend-service is violating its latency SLO
-              description: p95 latency is 950ms, SLO is 500ms
+              description: p95 latency is 962.5ms, SLO is 500ms
               runbook_url: https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/HighLatency.md
+      - eval_time: 12m
+        alertname: HighLatency
+        exp_alerts: []
+    promql_expr_test:
+      - expr: histogram_quantile(0.95, sum by (le) (rate(work_duration_ms_bucket{job="backend-service"}[5m])))
+        eval_time: 12m
+        exp_samples:
+          - labels: '{}'
+            value: 237.5

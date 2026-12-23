@@ -45,3 +45,6 @@ logs/
 
 # Personal planning notes (not for GitHub)
 PLAN.md
+
+# Local incident recordings
+latency.jsonl

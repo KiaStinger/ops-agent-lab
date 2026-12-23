@@ -120,3 +120,7 @@ investigate:  ## Read backend-service thresholds from Prometheus (Python 3, no L
 .PHONY: demo
 demo:  ## Offline example, no Docker, SDK or credentials
 	@python3 ops-agent/investigate.py --demo slow
+
+.PHONY: watch-incident
+watch-incident:  ## Record HighLatency until recovery or timeout (JSONL, read only)
+	@python3 ops-agent/watch.py
