@@ -124,3 +124,7 @@ demo:  ## Offline example, no Docker, SDK or credentials
 .PHONY: watch-incident
 watch-incident:  ## Record HighLatency until recovery or timeout (JSONL, read only)
 	@python3 ops-agent/watch.py
+
+.PHONY: episodes
+episodes:  ## List recently delivered lab episodes and runbooks
+	@docker compose exec -T receiver python -B receiver.py list

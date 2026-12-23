@@ -48,5 +48,5 @@ This is a learning stack. Two translations to keep in mind while reading:
 - **"Roll back the deploy"** here means `make calm` — the failure rate is an env
   var (`ERROR_RATE`) rather than a code change, so that knob plays the part of
   a bad release.
-- Alerts are never actually delivered: the AlertManager receiver has no notifier
-  configured. They are visible at `:9093` and nowhere else.
+- Check active alerts at `:9093` and run `make episodes` for webhook delivery
+  and the runbook path. The local receiver has no external notification channel.

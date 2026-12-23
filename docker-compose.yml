@@ -51,7 +51,21 @@ services:
       start_period: 10s
 
   # ── Alerting ─────────────────────────────────────────────────────────────────
+  receiver:
+    build:
+      context: ./ops-agent
+      dockerfile: receiver.Dockerfile
+    read_only: true
+    cap_drop: [ALL]
+    networks: [notifications]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   alertmanager:
+    networks: [default, notifications]
     build: ./alertmanager
     restart: unless-stopped
     command:
@@ -104,3 +118,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+networks:
+  notifications:
+    internal: true
