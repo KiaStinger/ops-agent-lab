@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from deployments import DEFAULT_DB, history
+from investigate import GUIDANCE, investigate, query, query_path
 from receiver import RUNBOOKS, timestamp
 
 LIMIT = 1000
@@ -78,7 +79,8 @@ def correlate(record, project, url):
     params = {"query": query, "start": lo, "end": hi, "limit": LIMIT, "direction": "backward"}
     report = {"alert": record["name"], "runbook": RUNBOOKS[record["name"]],
               "start": start, "end_exclusive": end, "logql": query, "limit": LIMIT}
-    endpoint = url.rstrip("/") + "/loki/api/v1/query_range?" + urlencode(params)
+    report["loki_path"] = "/loki/api/v1/query_range?" + urlencode(params)
+    endpoint = url.rstrip("/") + report["loki_path"]
     try:
         with urlopen(endpoint, timeout=8) as response:
             report.update(summarize(json.load(response), lo, hi))
@@ -87,9 +89,28 @@ def correlate(record, project, url):
     return report
 
 
+def diagnose(report, record, prometheus):
+    """Use the same instant for all signals, including after resolution."""
+    at = report["start"]
+
+    def historical(url, expr):
+        value, evaluated = query(url, expr, at)
+        if value is not None and round(float(evaluated) * 1000) != ns(at) // 1_000_000:
+            raise ValueError("unexpected evaluation time")
+        return value, evaluated
+
+    metrics = investigate(prometheus, historical)
+    metrics["requested_at"] = at
+    for check in metrics["checks"].values():
+        check["path"] = query_path(check["promql"], at)
+    return dict(report, metrics=metrics, alertmanager_status=record["status"],
+                next_check=GUIDANCE[report["alert"]])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
+    parser.add_argument("--diagnose", action="store_true", help="include Prometheus at episode start")
     parser.add_argument("--history", type=Path, default=DEFAULT_DB)
     parser.add_argument("--fingerprint")
     parser.add_argument("--starts-at")
@@ -101,6 +122,8 @@ def main():
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         parser.error("No unique valid episode. Check make episodes and the project name.")
     report["deployments"] = history(args.project, report["start"], report["end_exclusive"], args.history)
+    if args.diagnose:
+        report = diagnose(report, record, os.getenv("PROMETHEUS_URL", "http://localhost:9090"))
     print(json.dumps(report, indent=2))
     return 2 if report["state"] == "unavailable" else 0
 

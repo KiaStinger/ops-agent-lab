@@ -24,8 +24,15 @@ GUIDANCE = {
 }
 
 
-def query(url, expr):
-    endpoint = url.rstrip("/") + "/api/v1/query?" + urlencode({"query": expr})
+def query_path(expr, at=None):
+    params = {"query": expr}
+    if at is not None:
+        params["time"] = at
+    return "/api/v1/query?" + urlencode(params)
+
+
+def query(url, expr, at=None):
+    endpoint = url.rstrip("/") + query_path(expr, at)
     with urlopen(endpoint, timeout=5) as response:
         payload = json.load(response)
     if payload["status"] != "success":
@@ -46,7 +53,7 @@ def investigate(url, reader=query):
         try:
             value, timestamp = reader(url, expr)
             reason = None if value is not None else "no usable sample"
-        except (URLError, OSError, ValueError, KeyError, TypeError, IndexError):
+        except (URLError, OSError, ValueError, KeyError, TypeError, IndexError, OverflowError):
             value, timestamp, reason = None, None, "query failed"
         state = "unknown"
         if value is not None:

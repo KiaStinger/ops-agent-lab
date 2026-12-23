@@ -44,10 +44,14 @@ if __name__ == "__main__":
     for _ in range(15):
         result = subprocess.run(
             ["python3", "ops-agent/correlate.py", "--project", project,
-             "--fingerprint", fingerprint, "--starts-at", start.isoformat()],
+             "--diagnose", "--fingerprint", fingerprint, "--starts-at", start.isoformat()],
             input=json.dumps(records), text=True, capture_output=True, check=True)
         report = json.loads(result.stdout)
         if report.get("requests") == 5:
+            assert report["alertmanager_status"] == "resolved"
+            assert report["metrics"]["requested_at"] == start.isoformat()
+            scrape = report["metrics"]["checks"]["ServiceDown"]
+            assert scrape["value"] == 1 and scrape["evaluated_at"] == start.timestamp()
             history = report["deployments"]
             assert history["state"] == "observed"
             latest = history["events"][-1]

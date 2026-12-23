@@ -3,6 +3,7 @@
 ## Ops Agent integration (preview)
 
 Run `make demo` for offline synthetic observations or `make investigate` to read three signals from the lab Prometheus. No API key required. Record the HighLatency timeline with `make watch-incident`. [Agent setup](ops-agent/README.md) · [Integration plan](docs/INTEGRATION.md) · [Handoff](HANDOFF.md)
+Run `make diagnose` to combine the latest episode, historical Prometheus checks, Loki counts and backend starts with a runbook and reproducible API queries.
 Run `make correlate` to summarize backend request logs from Loki and inspect recent backend starts for the newest lab episode. See [episode selection and limits](ops-agent/README.md).
 
 [![CI](https://github.com/KiaStinger/ops-agent-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/KiaStinger/ops-agent-lab/actions/workflows/ci.yml)
