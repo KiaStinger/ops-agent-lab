@@ -2,9 +2,9 @@ name: Ops Agent
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['ops-agent/**', 'prometheus/**', 'runbooks/**', '.github/workflows/agent.yml', 'Makefile']
+    paths: ['ops-agent/**', 'prometheus/**', 'runbooks/**', '.github/workflows/agent.yml', 'Makefile', 'docker-compose.yml', 'alertmanager/**', 'grafana/**', 'loki/**', 'promtail/**', 'backend-service/**']
   push:
-    paths: ['ops-agent/**', 'prometheus/**', 'runbooks/**', '.github/workflows/agent.yml', 'Makefile']
+    paths: ['ops-agent/**', 'prometheus/**', 'runbooks/**', '.github/workflows/agent.yml', 'Makefile', 'docker-compose.yml', 'alertmanager/**', 'grafana/**', 'loki/**', 'promtail/**', 'backend-service/**']
 permissions:
   contents: read
 jobs:
@@ -22,3 +22,22 @@ jobs:
           python -m pytest -m 'not integration'
       - run: make demo
       - run: docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v2.53.1 test rules alerts.test.yml
+  compose:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Confirm live Prometheus signals and rule evaluations
+        run: |
+          make load LOAD_DELAY=0.1 &
+          load_pid=$!
+          trap 'kill "$load_pid" || true' EXIT
+          python3 ops-agent/tests/compose_smoke.py
+      - if: failure()
+        run: docker compose ps --all
+      - if: always()
+        run: docker compose down

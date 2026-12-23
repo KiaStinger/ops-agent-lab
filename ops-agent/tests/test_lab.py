@@ -57,7 +57,7 @@ def test_only_diagnostics_by_default():
         for instance in (main.create_agent(config), web.build_agent(config.model_dump())):
             assert instance.registry.tool_count == 1
             assert not instance._generate_report
-            with patch("tools.lab.investigate", return_value={"checks": {}}):
+            with patch("tools.lab.diagnose", return_value={"checks": {}}):
                 assert json.loads(instance.registry.execute("lab_diagnosis", {})) == {"checks": {}}
 
 
@@ -76,3 +76,41 @@ def test_provider(provider, target):
 def test_unknown_provider():
     with pytest.raises(ValueError):
         create_client({"provider": "missing"})
+
+
+def rules_response(http, rules):
+    http.return_value.__enter__.return_value.read.return_value = json.dumps({
+        "status": "success", "data": {"groups": [
+            {"name": "another-service", "rules": [
+                {"name": "HighLatency", "state": "firing", "health": "ok"}]},
+            {"name": "backend-service", "rules": rules},
+        ]},
+    })
+
+
+@pytest.mark.parametrize("phase", ["pending", "inactive", "firing"])
+def test_alert_is_distinct_from_threshold(phase):
+    with patch("investigate.urlopen") as http:
+        rules_response(http, [{"name": "HighLatency", "state": phase, "health": "ok"}])
+        with patch("investigate.investigate", return_value={"checks": {
+            "HighLatency": {"state": "breach"}, "ServiceDown": {"state": "unknown"}}}):
+            checks = investigate.diagnose("http://prom")["checks"]
+        assert checks["HighLatency"]["alert"]["state"] == phase
+        assert checks["HighLatency"]["state"] == "breach"
+        assert checks["ServiceDown"]["alert"]["state"] == "unknown"
+
+
+def test_rule_api_failure_preserves_signal():
+    with patch("investigate.alert_states", side_effect=TimeoutError), patch(
+            "investigate.investigate", return_value={"checks": {"HighLatency": {"value": 700}}}):
+        result = investigate.diagnose("http://prom")
+    assert result["checks"]["HighLatency"]["value"] == 700
+    assert result["checks"]["HighLatency"]["alert"]["state"] == "unknown"
+    assert result["warning"]
+
+
+def test_unhealthy_or_ambiguous_rules_are_ignored():
+    rule = {"name": "HighLatency", "state": "firing", "health": "ok"}
+    with patch("investigate.urlopen") as http:
+        rules_response(http, [rule, rule, dict(rule, name="ServiceDown", health="err")])
+        assert investigate.alert_states("http://prom") == {}
