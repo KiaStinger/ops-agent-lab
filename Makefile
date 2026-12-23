@@ -128,3 +128,8 @@ watch-incident:  ## Record HighLatency until recovery or timeout (JSONL, read on
 .PHONY: episodes
 episodes:  ## List recently delivered lab episodes and runbooks
 	@docker compose exec -T receiver python -B receiver.py list
+
+.PHONY: correlate
+correlate:  ## Summarize backend access logs for the newest episode
+	@project=$$(docker compose config --format json | python3 -c 'import sys,json; print(json.load(sys.stdin)["name"])') && \
+	docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/correlate.py --project "$$project"
