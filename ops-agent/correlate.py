@@ -6,9 +6,11 @@ import os
 import re
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from deployments import DEFAULT_DB, history
 from receiver import RUNBOOKS, timestamp
 
 LIMIT = 1000
@@ -88,6 +90,7 @@ def correlate(record, project, url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
+    parser.add_argument("--history", type=Path, default=DEFAULT_DB)
     parser.add_argument("--fingerprint")
     parser.add_argument("--starts-at")
     parser.add_argument("--url", default=os.getenv("LOKI_URL", "http://127.0.0.1:3100"))
@@ -97,6 +100,7 @@ def main():
         report = correlate(record, args.project, args.url)
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         parser.error("No unique valid episode. Check make episodes and the project name.")
+    report["deployments"] = history(args.project, report["start"], report["end_exclusive"], args.history)
     print(json.dumps(report, indent=2))
     return 2 if report["state"] == "unavailable" else 0
 
