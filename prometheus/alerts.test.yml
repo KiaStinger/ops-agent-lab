@@ -1,0 +1,23 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'work_duration_ms_bucket{job="backend-service",le="1000"}'
+        values: '0+100x8'
+      - series: 'work_duration_ms_bucket{job="backend-service",le="+Inf"}'
+        values: '0+100x8'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HighLatency
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HighLatency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: backend-service is violating its latency SLO
+              description: p95 latency is 950ms, SLO is 500ms
+              runbook_url: https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/HighLatency.md

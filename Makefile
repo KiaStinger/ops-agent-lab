@@ -112,3 +112,11 @@ rebuild:  ## Rebuild one service after a config edit, e.g. make rebuild SVC=prom
 clean:  ## Remove local Python caches
 	find . -type d \( -name __pycache__ -o -name .pytest_cache -o -name .ruff_cache \) \
 		-prune -exec rm -rf {} +
+
+.PHONY: investigate
+investigate:  ## Read backend-service thresholds from Prometheus (Python 3, no LLM)
+	@python3 ops-agent/investigate.py
+
+.PHONY: demo
+demo:  ## Offline example, no Docker, SDK or credentials
+	@python3 ops-agent/investigate.py --demo slow

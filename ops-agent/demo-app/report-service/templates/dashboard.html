@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ru">
+<!--
+  =====================================================
+  DevOps Dashboard — Web UI
+  =====================================================
+  HTML-шаблон Jinja2 для Flask.
+
+  Jinja2 синтаксис внутри HTML:
+    {{ variable }}         — вставить значение переменной
+    {% if condition %}     — условие
+    {% for item in list %} — цикл
+    {{ value|round(1) }}   — фильтр (округление)
+
+  Переменные приходят из app.py → render_template().
+
+  CSS написан inline (в <style>) для простоты.
+  В продакшене — отдельный CSS-файл в static/.
+  =====================================================
+-->
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevOps Dashboard</title>
+    <meta http-equiv="refresh" content="15">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f1117;
+            color: #e1e4e8;
+            padding: 20px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid #2d333b;
+        }
+        .header h1 { font-size: 24px; color: #58a6ff; }
+        .header .time { color: #8b949e; font-size: 14px; }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .card h3 { font-size: 14px; color: #8b949e; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .card .value { font-size: 36px; font-weight: bold; }
+
+        .status-healthy { color: #3fb950; }
+        .status-warning { color: #d29922; }
+        .status-critical { color: #f85149; }
+        .status-down { color: #f85149; }
+        .status-unknown { color: #8b949e; }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #30363d;
+            border-radius: 4px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+        .progress-bar .fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.5s;
+        }
+        .fill-ok { background: #3fb950; }
+        .fill-warn { background: #d29922; }
+        .fill-crit { background: #f85149; }
+
+        .section { margin-bottom: 24px; }
+        .section h2 { font-size: 18px; margin-bottom: 12px; color: #c9d1d9; }
+
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; padding: 10px 12px; background: #161b22; color: #8b949e; font-size: 12px; text-transform: uppercase; border-bottom: 1px solid #30363d; }
+        td { padding: 10px 12px; border-bottom: 1px solid #21262d; font-size: 14px; }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .badge-healthy { background: #238636; color: #fff; }
+        .badge-warning { background: #9e6a03; color: #fff; }
+        .badge-critical { background: #da3633; color: #fff; }
+        .badge-down { background: #da3633; color: #fff; }
+        .badge-firing { background: #da3633; color: #fff; }
+        .badge-resolved { background: #238636; color: #fff; }
+
+        .sla-box {
+            text-align: center;
+            padding: 24px;
+        }
+        .sla-box .value {
+            font-size: 48px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>DevOps Dashboard</h1>
+    <div class="time">{{ now }} | Auto-refresh: 15s</div>
+</div>
+
+<!-- ===== Метрики ===== -->
+<div class="grid">
+    <!-- CPU -->
+    <div class="card">
+        <h3>CPU Usage</h3>
+        {% set cpu = metrics.cpu_percent|default(0) %}
+        <div class="value {% if cpu > 90 %}status-critical{% elif cpu > 70 %}status-warning{% else %}status-healthy{% endif %}">
+            {{ cpu|round(1) }}%
+        </div>
+        <div class="progress-bar">
+            <div class="fill {% if cpu > 90 %}fill-crit{% elif cpu > 70 %}fill-warn{% else %}fill-ok{% endif %}"
+                 style="width: {{ cpu }}%"></div>
+        </div>
+    </div>
+
+    <!-- Memory -->
+    <div class="card">
+        <h3>Memory Usage</h3>
+        {% set mem = metrics.memory_percent|default(0) %}
+        <div class="value {% if mem > 90 %}status-critical{% elif mem > 75 %}status-warning{% else %}status-healthy{% endif %}">
+            {{ mem|round(1) }}%
+        </div>
+        <div class="progress-bar">
+            <div class="fill {% if mem > 90 %}fill-crit{% elif mem > 75 %}fill-warn{% else %}fill-ok{% endif %}"
+                 style="width: {{ mem }}%"></div>
+        </div>
+    </div>
+
+    <!-- Disk -->
+    <div class="card">
+        <h3>Disk Usage</h3>
+        {% set disk = metrics.disk_percent|default(0) %}
+        <div class="value {% if disk > 95 %}status-critical{% elif disk > 80 %}status-warning{% else %}status-healthy{% endif %}">
+            {{ disk|round(1) }}%
+        </div>
+        <div class="progress-bar">
+            <div class="fill {% if disk > 95 %}fill-crit{% elif disk > 80 %}fill-warn{% else %}fill-ok{% endif %}"
+                 style="width: {{ disk }}%"></div>
+        </div>
+    </div>
+
+    <!-- SLA -->
+    <div class="card sla-box">
+        <h3>SLA (Last Hour)</h3>
+        <div class="value {% if sla_percent >= 99 %}status-healthy{% elif sla_percent >= 95 %}status-warning{% else %}status-critical{% endif %}">
+            {{ sla_percent }}%
+        </div>
+    </div>
+</div>
+
+<!-- ===== Services Health ===== -->
+<div class="section">
+    <h2>Services</h2>
+    <table>
+        <thead>
+            <tr><th>Service</th><th>Status</th><th>Uptime</th></tr>
+        </thead>
+        <tbody>
+            {% for svc in services %}
+            <tr>
+                <td>{{ svc.name }}</td>
+                <td><span class="badge badge-{{ svc.status }}">{{ svc.status }}</span></td>
+                <td>{{ (svc.uptime / 60)|round(1) }} min</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- ===== Active Alerts ===== -->
+<div class="section">
+    <h2>Active Alerts ({{ alerts|length }})</h2>
+    {% if alerts %}
+    <table>
+        <thead>
+            <tr><th>Severity</th><th>Rule</th><th>Message</th><th>Fired At</th></tr>
+        </thead>
+        <tbody>
+            {% for alert in alerts %}
+            <tr>
+                <td><span class="badge badge-{{ alert.severity }}">{{ alert.severity }}</span></td>
+                <td>{{ alert.rule_name }}</td>
+                <td>{{ alert.message }}</td>
+                <td>{{ alert.fired_at[:19] }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="card" style="text-align: center; padding: 32px;">
+        <span class="status-healthy" style="font-size: 18px;">No active alerts</span>
+    </div>
+    {% endif %}
+</div>
+
+<!-- ===== Alert Stats ===== -->
+<div class="grid">
+    <div class="card">
+        <h3>Total Rules</h3>
+        <div class="value">{{ alert_stats.total_rules|default(0) }}</div>
+    </div>
+    <div class="card">
+        <h3>Total Fired</h3>
+        <div class="value status-warning">{{ alert_stats.total_fired|default(0) }}</div>
+    </div>
+    <div class="card">
+        <h3>Critical Now</h3>
+        <div class="value status-critical">{{ alert_stats.by_severity.critical|default(0) }}</div>
+    </div>
+    <div class="card">
+        <h3>Warnings Now</h3>
+        <div class="value status-warning">{{ alert_stats.by_severity.warning|default(0) }}</div>
+    </div>
+</div>
+
+</body>
+</html>

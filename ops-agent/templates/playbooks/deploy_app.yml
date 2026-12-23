@@ -1,0 +1,88 @@
+# =====================================================
+# Шаблонный Ansible Playbook — деплой приложения
+# =====================================================
+# Этот playbook:
+# 1. Устанавливает зависимости на целевых серверах
+# 2. Копирует конфигурацию приложения
+# 3. Запускает/перезапускает сервис
+#
+# Запуск:
+#   ansible-playbook -i inventory/hosts.yml playbooks/deploy_app.yml \
+#     -e "app_name=myapp app_port=8080"
+# =====================================================
+---
+- name: Деплой приложения на серверы
+  hosts: "{{ target_hosts | default('webservers') }}"
+  become: yes
+  gather_facts: yes    # Собирать факты о сервере (ОС, IP, RAM)
+
+  vars:
+    app_name: "{{ app_name | default('myapp') }}"
+    app_port: "{{ app_port | default(8080) }}"
+    app_user: "{{ app_user | default('deploy') }}"
+
+  tasks:
+    # --- Подготовка ---
+    - name: Обновить кеш пакетов
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600    # обновлять не чаще раза в час
+
+    - name: Установить необходимые пакеты
+      apt:
+        name:
+          - docker.io
+          - docker-compose
+          - python3-pip
+        state: present
+
+    - name: Создать пользователя для приложения
+      user:
+        name: "{{ app_user }}"
+        shell: /bin/bash
+        groups: docker
+        append: yes
+
+    # --- Деплой ---
+    - name: Создать директорию приложения
+      file:
+        path: "/opt/{{ app_name }}"
+        state: directory
+        owner: "{{ app_user }}"
+        mode: '0755'
+
+    - name: Скопировать docker-compose файл
+      template:
+        src: docker-compose.yml.j2
+        dest: "/opt/{{ app_name }}/docker-compose.yml"
+        owner: "{{ app_user }}"
+      notify: restart application
+
+    - name: Скопировать конфигурацию
+      template:
+        src: app-config.yml.j2
+        dest: "/opt/{{ app_name }}/config.yml"
+        owner: "{{ app_user }}"
+      notify: restart application
+
+    # --- Запуск ---
+    - name: Запустить приложение
+      docker_compose:
+        project_src: "/opt/{{ app_name }}"
+        state: present
+
+    # --- Проверка ---
+    - name: Дождаться запуска приложения
+      uri:
+        url: "http://localhost:{{ app_port }}/health"
+        status_code: 200
+      register: health_result
+      until: health_result.status == 200
+      retries: 10
+      delay: 5
+
+  handlers:
+    - name: restart application
+      docker_compose:
+        project_src: "/opt/{{ app_name }}"
+        restarted: yes

@@ -1,0 +1,92 @@
+{#
+  =====================================================
+  Jinja2-шаблон для генерации Jenkinsfile
+  =====================================================
+
+  Jinja2 — шаблонизатор. Работает так:
+  1. Берём шаблон с переменными {{ var }}
+  2. Подставляем реальные значения
+  3. Получаем готовый файл
+
+  Синтаксис Jinja2:
+    {{ variable }}         — подставить значение
+    {% if condition %}     — условие
+    {% for item in list %} — цикл
+    {# comment #}          — комментарий
+
+  Переменные, которые нужно передать:
+    - job_name: имя проекта
+    - image: Docker-образ
+    - git_branch: ветка Git
+    - stages: список стадий ['build', 'test', 'push', 'deploy']
+    - openshift_project: namespace для деплоя
+#}
+pipeline {
+    agent any
+
+    environment {
+        IMAGE = '{{ image | default("registry.example.com/" + job_name) }}'
+        OPENSHIFT_PROJECT = '{{ openshift_project | default("myproject") }}'
+    }
+
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    stages {
+{% for stage in stages %}
+{% if stage == 'checkout' %}
+        stage('Checkout') {
+            steps {
+                git branch: '{{ git_branch | default("main") }}',
+                    url: '{{ git_repo | default("") }}'
+            }
+        }
+{% elif stage == 'build' %}
+        stage('Build') {
+            steps {
+                sh "docker build -t ${IMAGE}:${BUILD_NUMBER} ."
+                sh "docker tag ${IMAGE}:${BUILD_NUMBER} ${IMAGE}:latest"
+            }
+        }
+{% elif stage == 'test' %}
+        stage('Test') {
+            steps {
+                sh 'echo "Running tests..."'
+                sh 'pytest tests/ --junitxml=report.xml || true'
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'report.xml'
+                }
+            }
+        }
+{% elif stage == 'push' %}
+        stage('Push Image') {
+            steps {
+                sh "docker push ${IMAGE}:${BUILD_NUMBER}"
+                sh "docker push ${IMAGE}:latest"
+            }
+        }
+{% elif stage == 'deploy' %}
+        stage('Deploy to OpenShift') {
+            steps {
+                sh "oc project ${OPENSHIFT_PROJECT}"
+                sh "oc set image deployment/{{ job_name }} {{ job_name }}=${IMAGE}:${BUILD_NUMBER}"
+                sh "oc rollout status deployment/{{ job_name }} --timeout=300s"
+            }
+        }
+{% endif %}
+{% endfor %}
+    }
+
+    post {
+        success {
+            echo 'Pipeline completed successfully!'
+        }
+        failure {
+            echo 'Pipeline failed!'
+        }
+    }
+}

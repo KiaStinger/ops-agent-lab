@@ -1,0 +1,93 @@
+# =====================================================
+# Конфигурация AI DevOps Agent
+# =====================================================
+# Все секреты (API-ключи, пароли, токены) хранятся в
+# переменных окружения, а не в этом файле!
+# Здесь указаны только ИМЕНА переменных (*_env поля).
+#
+# Перед запуском экспортируй переменные:
+#   export ANTHROPIC_API_KEY="sk-ant-..."
+#   export JENKINS_TOKEN="your-jenkins-token"
+#   export OPENSHIFT_TOKEN="sha256~..."
+#   export GRAFANA_API_KEY="glsa_..."
+# =====================================================
+
+# --- Настройки LLM ---
+llm:
+  # Recommended: Google Gemini — free, no credit card required
+  # Get a key in 2 minutes at https://aistudio.google.com/apikey
+  provider: "gemini"
+  model: "gemini-2.0-flash"    # or "gemini-2.5-flash"
+  api_key_env: "GEMINI_API_KEY"
+
+  # --- Alternative: Groq (free tier limited to 6000 TPM) ---
+  # provider: "groq"
+  # model: "llama-3.3-70b-versatile"
+  # api_key_env: "GROQ_API_KEY"
+
+  # --- Alternative: Anthropic Claude (requires paid API credits) ---
+  # provider: "anthropic"
+  # model: "claude-sonnet-4-6"
+  # api_key_env: "ANTHROPIC_API_KEY"
+
+  max_tokens: 4096
+
+  system_prompt: |
+    You are a DevOps AI agent. Always call the appropriate tool — never simulate results.
+    Respond in the user's language.
+
+# --- Jenkins ---
+jenkins:
+  # URL Jenkins-сервера. По умолчанию порт 8080.
+  url: "http://localhost:8080"
+
+  # Имя пользователя Jenkins.
+  username: "admin"
+
+  # Имя переменной окружения с API-токеном Jenkins.
+  # Создать токен: Jenkins → User → Configure → API Token
+  token_env: "JENKINS_TOKEN"
+
+# --- OpenShift / Kubernetes ---
+openshift:
+  # Оставь пустым — агент возьмёт конфиг из ~/.kube/config (minikube).
+  # Для реального OpenShift/GKE укажи api_url и token_env.
+  api_url: ""
+  token_env: "OPENSHIFT_TOKEN"
+  default_project: "default"
+  verify_ssl: false
+
+# --- Prometheus ---
+prometheus:
+  # URL Prometheus-сервера.
+  url: "http://localhost:9090"
+
+  # Таймаут запросов в секундах.
+  timeout: 30
+
+# --- Grafana ---
+grafana:
+  # URL Grafana-сервера.
+  url: "http://localhost:3000"
+
+  # Имя переменной окружения с API-ключом Grafana.
+  # Создать: Grafana → Configuration → API Keys
+  api_key_env: "GRAFANA_API_KEY"
+
+# --- Ansible ---
+ansible:
+  # Директория с данными Ansible (playbooks, inventory, roles).
+  private_data_dir: "./ansible_data"
+
+  # Путь к файлу inventory (список серверов).
+  inventory: "./ansible_data/inventory/hosts.yml"
+
+# --- Общие настройки агента ---
+agent:
+  enable_legacy_tools: false  # true enables privileged infrastructure tools
+  # Максимальное количество итераций агентского цикла.
+  # Защита от бесконечных циклов.
+  max_iterations: 20
+
+  # Показывать подробный вывод (debug-информация).
+  verbose: true

@@ -1,0 +1,30 @@
+# Secrets
+.env
+config.yaml
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Generated reports (keep placeholder)
+reports/*
+!reports/.gitkeep
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+
+
+.venv/
+.env.*
+!.env.example
+coverage.xml

@@ -1,0 +1,5 @@
+# Metrics Collector Service
+fastapi>=0.104.0       # Web-фреймворк (async, быстрый, автодокументация)
+uvicorn>=0.24.0        # ASGI-сервер для запуска FastAPI
+prometheus-client>=0.19 # Экспорт метрик в формате Prometheus
+psutil>=5.9            # Сбор системных метрик (CPU, RAM, Disk)
