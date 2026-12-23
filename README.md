@@ -81,7 +81,7 @@ which ones are actually responding.
 
 ## Architecture
 
-Six containers: one application and five that watch it.
+Seven containers run the application, monitoring stack and internal notification receiver.
 
 ```mermaid
 flowchart TB
@@ -97,6 +97,7 @@ flowchart TB
     APP -->|"prints JSON<br/>to stdout"| PT
     PT -->|push| LOKI
     PROM -->|"firing alerts"| AM
+    AM -->|"firing / resolved"| INBOX["receiver · lab episodes"]
     GRAF -->|PromQL| PROM
     GRAF -->|LogQL| LOKI
 
@@ -212,9 +213,21 @@ rule is not "is this true" but "did this query return any rows".
 Each rule carries a `runbook_url` annotation, so the link travels with the
 notification instead of living in someone's memory. See [`runbooks/`](runbooks/).
 
-> The AlertManager receiver has no notifier configured, so alerts are visible in
-> its UI and never sent. Grouping, deduplication and silences all work; delivery
-> is the deliberate gap.
+### Inspect delivered alerts
+
+Run `make episodes` to see the latest state of each delivered episode. The
+receiver accepts Alertmanager v4 notifications inside a dedicated Compose
+network. It has no host port, external notifier, credentials or action tools.
+It ignores unknown alert names and maps the three lab rules to local runbooks.
+It keys episodes by alert name, fingerprint and UTC start time. Repeated
+notifications and late firing events after resolution leave the record unchanged.
+A new start time opens a new episode. Resolution records the sender's state.
+Confirm recovery separately with `make watch-incident`.
+
+To verify delivery on an isolated lab, run
+`python3 ops-agent/tests/webhook_smoke.py` from the repository root.
+It posts a synthetic HighLatency episode to the local Alertmanager API,
+then checks firing and resolved in the same receiver record.
 
 ---
 
@@ -326,7 +339,7 @@ visible in `docker compose ps` rather than as a mysterious failure downstream.
 
 Stated rather than hidden — each is a deliberate stopping point.
 
-- **Alerts are never delivered.** The AlertManager receiver has no notifier.
+- **Volatile inbox.** The receiver keeps the last 1,000 updated episodes in memory. Restart or eviction clears their deduplication state.
 - **`HighErrorRate` fires in normal operation.** The designed 10% failure rate
   exceeds its own 5% threshold. Honest for a lab where the point is to see
   alerts fire; wrong for anything real.
@@ -347,7 +360,7 @@ Stated rather than hidden — each is a deliberate stopping point.
 - [x] Runbook per alert, linked from the rule
 - [x] Latency alert threshold derived from the SLO
 - [ ] Burn-rate alert (multi-window, multi-burn-rate)
-- [ ] A real AlertManager receiver so delivery can be seen end to end
+- [x] A real AlertManager receiver so delivery can be seen end to end
 - [ ] Explicit named volumes
 - [ ] Helm chart for Kubernetes
 - [ ] GitOps with ArgoCD
