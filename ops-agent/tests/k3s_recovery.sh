@@ -9,7 +9,7 @@ for image in busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b74
              rancher/mirrored-pause:3.6@sha256:74c4244427b7312c5b901fe0f67cbc53683d06f4f24c6faee65d4182bf0fa893; do
     docker pull "$image" >/dev/null
     docker tag "$image" "${image%@*}"
-    docker save "${image%@*}" | docker exec -i "$server" k3s ctr images import - >/dev/null
+    docker save "${image%@*}" | docker exec -i "$server" ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images import --local --snapshotter native - >/dev/null
 done
 python3 - "$test_dir/recovery_app.sh" <<'PY' | docker exec -i "$server" kubectl create -f -
 import json
