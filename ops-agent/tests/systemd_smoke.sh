@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Debian trixie x86-64. Boot PID 1 and journald without host mounts, disks or NICs.
+# Debian trixie x86-64. Boot PID 1 and journald without host mounts or disks.
 set -euo pipefail
 : "${VM_KERNEL:?Linux kernel}" "${VM_BUSYBOX:?static BusyBox}"
 work=$(mktemp -d)
@@ -47,6 +47,9 @@ if [ ! -f /run/started ]; then
     for i in $(busybox seq 1 25); do echo '<6>synthetic info'; done
     busybox touch /run/started
 fi
+if [ -x /bin/node_exporter ]; then
+    exec busybox httpd -f -p 8080 -h /www
+fi
 exec busybox sleep 300
 EOF
 cat > "$units/check.service" <<'EOF'
@@ -65,33 +68,69 @@ cat > "$root/check" <<'EOF'
 set -eu
 trap 'busybox poweroff -f' EXIT
 echo VM_SYSTEMD_BEGIN
-python3.13 -B /unit_status.py
-systemctl start ops-lab.service
+if [ -x /bin/node_exporter ]; then
+    for name in failover net_failover virtio_net; do busybox insmod "/$name.ko"; done
+    busybox ip addr add 10.0.2.15/24 dev eth0
+    busybox ip link set eth0 up
+    busybox mkdir /www /run/metrics
+    echo vm-ok >/www/health
+    /bin/node_exporter --web.listen-address=:9100 --collector.disable-defaults \
+        --collector.textfile --collector.textfile.directory=/run/metrics >/tmp/exporter.log 2>&1 &
+fi
+observe() {
+    python3.13 -B /unit_status.py
+    if [ -x /bin/node_exporter ]; then
+        python3.13 -B /unit_status.py --metrics >/run/metrics/unit.tmp
+        busybox mv /run/metrics/unit.tmp /run/metrics/unit.prom
+        read -r signal
+        test "$signal" = next
+    fi
+}
+observe
+systemctl --no-ask-password start ops-lab.service
 busybox sleep 1
-python3.13 -B /unit_status.py
+observe
+if [ -x /bin/node_exporter ]; then
+    echo degraded >/www/health
+    observe
+    echo vm-ok >/www/health
+fi
 busybox touch /run/fail
-systemctl restart ops-lab.service
+systemctl --no-ask-password restart ops-lab.service
 busybox sleep 3
-python3.13 -B /unit_status.py
+observe
 busybox rm /run/fail
-systemctl start ops-lab.service
+systemctl --no-ask-password start ops-lab.service
 busybox sleep 1
-python3.13 -B /unit_status.py
+observe
 EOF
+net=(-nic none)
+runner=()
+if [[ ${1:-} == --combined ]]; then
+    test_dir=$(cd "$(dirname "$0")" && pwd)
+    install -m755 "$VM_EXPORTER" "$root/usr/bin/node_exporter"
+    echo StandardInput=tty-force >> "$units/check.service"
+    source "$test_dir/vm_external.sh"
+    runner=(env PYTHONPATH="$test_dir/.." python3 "$test_dir/vm_combined.py")
+fi
 (cd "$root" && find . -print0 | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 > "$work/init.gz")
 rom=()
 if [[ -n ${VM_BIOS:-} ]]; then rom+=(-bios "$VM_BIOS"); fi
 if [[ -n ${VM_ROM_DIR:-} ]]; then rom+=(-L "$VM_ROM_DIR"); fi
-timeout 120 qemu-system-x86_64 "${rom[@]}" -accel tcg -cpu max -m 640 -nodefaults \
-    -display none -serial stdio -nic none -no-reboot -kernel "$VM_KERNEL" \
+"${runner[@]}" timeout 210 qemu-system-x86_64 "${rom[@]}" -accel tcg -cpu max -m 640 -nodefaults \
+    -display none -serial stdio "${net[@]}" -no-reboot -kernel "$VM_KERNEL" \
     -initrd "$work/init.gz" -append 'console=ttyS0 panic=1 quiet systemd.unit=check.service systemd.show_status=no' | tee "$work/serial"
 python3 - "$work/serial" <<'PY'
 import json
 import sys
 rows = [json.loads(line) for line in open(sys.argv[1]) if line.startswith('{"unit"')]
-assert [r["active_state"] for r in rows] == ["inactive", "active", "failed", "active"], rows
+combined = any(line.startswith("CHECK ") for line in open(sys.argv[1]))
+states = ["inactive", "active", "failed", "active"]
+if combined:
+    states.insert(2, "active")
+assert [r["active_state"] for r in rows] == states, rows
 assert rows[0]["journal"] == {"state": "empty", "events": 0, "errors": 0}, rows
 assert [r["journal"] for r in rows[1:]] == [
-    {"state": "sample", "events": 20, "errors": errors} for errors in (0, 1, 1)
+    {"state": "sample", "events": 20, "errors": errors} for errors in ([0, 0, 1, 1] if combined else [0, 1, 1])
 ], rows
 PY

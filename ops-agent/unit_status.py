@@ -1,6 +1,8 @@
 """Read the fixed local lab unit and summarize recent journal priorities only."""
 import json
 import subprocess
+import sys
+import time
 
 UNIT = "ops-lab.service"
 LIMIT = 20
@@ -41,5 +43,19 @@ def snapshot():
     return {"unit": UNIT, "active_state": status(), "journal": journal()}
 
 
+def metrics(report, observed):
+    state = report["active_state"]
+    yield f'ops_lab_unit_observed_seconds{{state="{state}"}} {observed}'
+    counts = report["journal"]
+    if counts["state"] != "unavailable":
+        yield f'ops_lab_journal_events {counts["events"]}'
+        yield f'ops_lab_journal_errors {counts["errors"]}'
+
+
 if __name__ == "__main__":
-    print(json.dumps(snapshot()))
+    observed = time.time()
+    report = snapshot()
+    if sys.argv[1:] == ["--metrics"]:
+        print(*metrics(report, observed), sep="\n")
+    else:
+        print(json.dumps(report))

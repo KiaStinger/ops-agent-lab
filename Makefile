@@ -158,3 +158,7 @@ vm-status:  ## Read the single-guest Prometheus and HTTP probe signals
 .PHONY: unit-status
 unit-status:  ## Read local ops-lab.service state and recent journal counts
 	@python3 ops-agent/unit_status.py
+
+.PHONY: vm-diagnose
+vm-diagnose:  ## Combine the lab VM's HTTP, systemd and journal signals via Prometheus
+	@python3 ops-agent/vm_diagnose.py
