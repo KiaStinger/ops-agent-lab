@@ -40,6 +40,7 @@ jobs:
       - run: python3 ops-agent/tests/loki_smoke.py
       - run: DISPOSABLE_LAB=1 PYTHONPATH=ops-agent python3 ops-agent/tests/latency_smoke.py
       - run: DISPOSABLE_LAB=1 PYTHONPATH=ops-agent python3 ops-agent/tests/review_smoke.py
+      - run: DISPOSABLE_LAB=1 PYTHONPATH=ops-agent python3 ops-agent/tests/peer_smoke.py
       - name: Confirm live Prometheus signals and rule evaluations
         run: |
           make load LOAD_DELAY=0.1 &
