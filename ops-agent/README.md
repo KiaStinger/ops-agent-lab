@@ -115,7 +115,7 @@ make -s episodes | python3 ops-agent/correlate.py --project "$PROJECT" \
 
 - VM_KERNEL — образ vmlinuz с поддержкой initramfs, devtmpfs, loopback и последовательной консоли.
 - VM_BUSYBOX — статический BusyBox с sh, ip, mount, wget и poweroff.
-- VM_EXPORTER — статический Linux amd64 Node Exporter. В [задаче linux-vm](../.github/workflows/agent.yml) показана подготовка файлов для Debian trixie и проверка контрольной суммы версии 1.9.1.
+- VM_EXPORTER — статический Linux amd64 Node Exporter. В [скрипте linux-vm](tests/linux_vm_ci.sh) показана подготовка файлов для Debian trixie и проверка контрольной суммы версии 1.9.1.
 
 Гость работает без дисков, сетевых карт и общих папок. Внутри него тест читает серии CPU и доступной памяти через loopback, останавливает только гостевой Node Exporter и проверяет недоступность endpoint. Успех требует обеих отметок VM_METRICS_OK и VM_EXPORTER_STOP_OK. Тест не проверяет доступ из внешнего Prometheus, systemd или journald.
 
