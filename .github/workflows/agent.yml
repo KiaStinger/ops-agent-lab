@@ -19,9 +19,10 @@ jobs:
         run: |
           python -m pip install -r requirements.txt pytest coverage
           python -c "import main, web, groq, agent.llm_gemini"
-          python -m coverage run --branch --source=agent,tools,investigate,watch,receiver,web,main,correlate,deployments -m pytest -m 'not integration'
+          python -m coverage run --branch --source=agent,tools,investigate,watch,receiver,web,main,correlate,deployments,evaluate -m pytest -m 'not integration'
           python -m coverage report
       - run: make demo
+      - run: make evaluate
       - run: docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v2.53.1 test rules alerts.test.yml
   compose:
     if: github.event_name != 'push'

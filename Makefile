@@ -146,3 +146,7 @@ correlate diagnose:
 .PHONY: record-deployment
 record-deployment:  ## Record the current backend start in the local ledger
 	@python3 ops-agent/deployments.py
+
+.PHONY: evaluate
+evaluate:  ## Score built-in synthetic triage cases offline
+	@python3 ops-agent/evaluate.py
