@@ -1,0 +1,39 @@
+"""Linux peer identity and per-project review permissions."""
+import os
+import re
+import socket
+import stat
+import struct
+
+from approval_policy import Actor
+
+
+def peer_uid(connection):
+    credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+    return struct.unpack("iII", credentials)[1]
+
+
+def authorize(path, project, uid, closing):
+    # A single open descriptor binds permission checks to the file we parse.
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "r", encoding="ascii") as policy:
+        meta = os.fstat(policy.fileno())
+        if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid()
+                or meta.st_mode & 0o077 or meta.st_size > 65536):
+            raise PermissionError
+        grants = {}
+        for line in policy:
+            fields = line.split()
+            if len(fields) != 3:
+                raise PermissionError
+            scope, subject, role = fields
+            key = scope, subject
+            if (not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", scope)
+                    or not re.fullmatch(r"0|[1-9][0-9]{0,9}", subject)
+                    or role not in {"viewer", "reviewer"} or key in grants):
+                raise PermissionError
+            grants[key] = role
+    role = grants.get((project, str(uid)))
+    if role is None or (closing and role != "reviewer"):
+        raise PermissionError
+    return Actor(f"uid-{uid}", role)
