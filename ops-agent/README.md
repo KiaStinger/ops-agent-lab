@@ -121,6 +121,34 @@ Loki показывает до 1000 последних записей за по�
 к сбою не устанавливает причину. Для повторного запроса сверни и раскрой
 эпизод. При смене снимка обнови панель и снова выбери событие.
 
+## Проверка панели в Chromium
+
+Запускай из корня репозитория в отдельной тестовой среде с Docker Compose,
+Python 3.11 и свободным портом 9093. Используй новое имя Compose-проекта.
+Сценарий отправляет тестовое уведомление в локальный Alertmanager.
+Команда очистки остановит контейнеры этого проекта.
+
+```bash
+(
+  set -e
+  export COMPOSE_PROJECT_NAME="browser-lab-$$"
+  python3 -m venv .venv
+  .venv/bin/python -m pip install -r ops-agent/requirements.txt 'playwright>=1.51,<2'
+  .venv/bin/python -m playwright install chromium --only-shell
+  trap 'docker compose down' EXIT
+  docker compose up -d --build --wait --wait-timeout 120 receiver alertmanager
+  DISPOSABLE_LAB=1 .venv/bin/python ops-agent/tests/browser_smoke.py
+)
+```
+
+В Linux заранее установи системные библиотеки Chromium. В GitHub Actions
+для этого используется флаг `--with-deps`. Тест сам запускает веб-сервер
+с временными паролями, снимком и конфигурацией. В выводе должны появиться
+`Observed firing`, затем `Observed resolved` и подтверждение проверки
+наблюдателя. Недоступные Loki и Prometheus в этом сценарии ожидаемы.
+Если уведомление не пришло, проверь состояние receiver и alertmanager
+командой `docker compose ps` до очистки стенда.
+
 ## Проверка
 
 ```bash
