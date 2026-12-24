@@ -41,6 +41,27 @@ def phase(text):
     return matches[0]
 
 
+def running_status(text, uid):
+    """Single app container only. Ignore data retained for a replaced Pod."""
+    ready, restarts = [], []
+    for family in text_string_to_metric_families(text):
+        for sample in family.samples:
+            labels = sample.labels
+            if (labels.get("namespace"), labels.get("pod"), labels.get("uid")) != ("ops-lab", "lab-pod", uid):
+                continue
+            if sample.name == "kube_pod_status_ready" and labels.get("condition") == "true":
+                ready.append(sample.value)
+            if sample.name == "kube_pod_container_status_restarts_total" and labels.get("container") == "app":
+                restarts.append(sample.value)
+    if (len(ready) != 1 or ready[0] not in (0, 1) or len(restarts) != 1
+            or not float(restarts[0]).is_integer() or restarts[0] < 0):
+        return {"state": "unknown"}
+    state = "running_not_ready"
+    if ready[0]:
+        state = "ready_after_restart" if restarts[0] else "ready"
+    return {"state": state, "ready": bool(ready[0]), "restarts": int(restarts[0])}
+
+
 def warnings(text, uid):
     payload = json.loads(text)
     items = payload["items"]
@@ -55,7 +76,8 @@ def snapshot(api_port, metrics_port, ca, token):
     report = {"phase": None, "scheduling_warnings": None, "state": "unknown"}
     try:
         metrics = HTTPConnection("127.0.0.1", metrics_port, timeout=5)
-        uid, report["phase"] = phase(fetch(metrics, "/metrics", {}))
+        text = fetch(metrics, "/metrics", {})
+        uid, report["phase"] = phase(text)
         context = ssl.create_default_context(cafile=ca)
         api = HTTPSConnection("127.0.0.1", api_port, timeout=5, context=context)
         headers = {"Authorization": "Bearer " + token.read_text().strip()}
@@ -63,6 +85,8 @@ def snapshot(api_port, metrics_port, ca, token):
         report["scheduling_warnings"] = count
         report["state"] = ("pending_with_scheduling_warning"
                            if report["phase"] == "Pending" and count else "observed")
+        if report["phase"] == "Running":
+            report.update(running_status(text, uid))
     except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError):
         pass
     return report

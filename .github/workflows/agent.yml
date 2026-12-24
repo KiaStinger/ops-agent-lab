@@ -100,3 +100,17 @@ jobs:
           curl -fsSL --retry 3 https://dl.k8s.io/release/v1.33.6/bin/linux/amd64/kube-scheduler -o "$SCHEDULER"
           chmod 755 "$SCHEDULER"
           bash ops-agent/tests/k3s_smoke.sh
+  k3s-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install prometheus-client==0.22.1
+      - run: bash ops-agent/tests/k3s_smoke.sh --worker
+        env:
+          LAB_RUNNER: ${{ runner.environment }}

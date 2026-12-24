@@ -46,7 +46,7 @@ def test_fetch_rejects(code, data):
 
 @pytest.mark.parametrize("pod,records,state", [
     ("Pending", events("current"), "pending_with_scheduling_warning"),
-    ("Running", events("current"), "observed"),
+    ("Running", events("current"), "unknown"),
     ("Pending", events("old"), "observed"),
     ("Pending", TimeoutError(), "unknown"),
 ])
@@ -60,7 +60,7 @@ def test_report(pod, records, state, tmp_path, capsys, monkeypatch):
         assert lab.main() == (2 if state == "unknown" else 0)
     report = json.loads(capsys.readouterr().out)
     assert report == {"state": state, "phase": pod, "scheduling_warnings":
-                      None if state == "unknown" else int(records == events("current"))}
+                      None if isinstance(records, TimeoutError) else int(records == events("current"))}
 
 
 def test_fetch_success():
@@ -71,3 +71,33 @@ def test_fetch_success():
     assert lab.fetch(conn, "/metrics", {}) == "ok"
     conn.request.assert_called_once_with("GET", "/metrics", headers={})
     conn.close.assert_called_once()
+
+
+def lifecycle(ready=1, restarts=1, uid="current", container="app"):
+    labels = f'namespace="ops-lab",pod="lab-pod",uid="{uid}"'
+    return (f'kube_pod_status_ready{{{labels},condition="true"}} {ready}\n'
+            f'kube_pod_container_status_restarts_total{{{labels},container="{container}"}} {restarts}\n')
+
+
+@pytest.mark.parametrize("ready,restarts,state", [
+    (0, 0, "running_not_ready"), (0, 2, "running_not_ready"),
+    (1, 0, "ready"), (1, 1, "ready_after_restart"),
+])
+def test_running_snapshot(ready, restarts, state, tmp_path):
+    token = tmp_path / "token"
+    token.write_text("synthetic")
+    samples = metric(phase="Running") + lifecycle(ready, restarts) + lifecycle(uid="old")
+    with patch("k3s_status.fetch", side_effect=[samples, events("old")]), \
+            patch("k3s_status.ssl.create_default_context"):
+        report = lab.snapshot(6443, 8080, "ca", token)
+    assert report == {"phase": "Running", "state": state, "ready": bool(ready),
+                      "restarts": restarts, "scheduling_warnings": 0}
+
+
+@pytest.mark.parametrize("data", [
+    lifecycle(uid="old"), lifecycle(container="sidecar"), lifecycle(ready=2),
+    lifecycle(restarts=-1), lifecycle(restarts="NaN"), lifecycle(restarts=1.5),
+    lifecycle() + lifecycle(),
+])
+def test_reject_ambiguous_lifecycle(data):
+    assert lab.running_status(data, "current") == {"state": "unknown"}
