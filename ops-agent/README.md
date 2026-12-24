@@ -1,5 +1,7 @@
 # Ops Agent
 
+Для сравнения отдельных запросов с `make diagnose` и проверки `make evaluate` см. [методику M3](../docs/DIAGNOSTIC-EVAL.md).
+
 ## Диагностика без ключей
 
 Из корня репозитория запусти `make demo`. Команда работает на стандартной библиотеке Python 3.11+ и выводит JSON с меткой synthetic. Другие примеры доступны через `python3 ops-agent/investigate.py --demo healthy`. Вместо healthy можно указать slow, errors, down или missing.
