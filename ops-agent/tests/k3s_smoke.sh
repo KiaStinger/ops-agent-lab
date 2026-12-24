@@ -2,8 +2,18 @@
 # Create only disposable containers. Never use the host's Kubernetes context.
 set -euo pipefail
 umask 077
-: "${SCHEDULER:?path to verified linux amd64 kube-scheduler v1.33.6}"
-echo "10284b4061eb2dc10790826e3f6ae3f59239a7f776b9e09581c069e8ee363d31  $SCHEDULER" | sha256sum -c --status -
+test_dir=$(cd "$(dirname "$0")" && pwd)
+flags=()
+if [[ ${1:-} == --worker ]]; then
+    # Nested kubelet and containerd require a dedicated, disposable runner.
+    [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted ]] || exit 2
+    flags=(--privileged)
+    options=(--snapshotter=native --pause-image=docker.io/rancher/mirrored-pause:3.6)
+else
+    options=(--disable-scheduler --disable-agent --egress-selector-mode=disabled)
+    : "${SCHEDULER:?path to verified linux amd64 kube-scheduler v1.33.6}"
+    echo "10284b4061eb2dc10790826e3f6ae3f59239a7f776b9e09581c069e8ee363d31  $SCHEDULER" | sha256sum -c --status -
+fi
 work=$(mktemp -d)
 server=
 metrics=
@@ -15,18 +25,20 @@ cleanup() {
     return "$failed"
 }
 trap cleanup EXIT
-server=$(docker run -d -p 127.0.0.1::6443 -p 127.0.0.1::8080 \
+server=$(docker run -d "${flags[@]}" -p 127.0.0.1::6443 -p 127.0.0.1::8080 \
     rancher/k3s:v1.33.6-k3s1@sha256:d7119ab9e0054692a86a8eda454f2d3370dafc1c3a96b3ace5c5599f0c1e9f15 \
-    server --disable-scheduler --disable-agent --disable=coredns,traefik,servicelb,metrics-server,local-storage \
-    --egress-selector-mode=disabled --disable-network-policy)
+    server "${options[@]}" --disable=coredns,traefik,servicelb,metrics-server,local-storage \
+    --disable-network-policy)
 ctl() { docker exec "$server" kubectl --namespace=ops-lab "$@"; }
 for attempt in {1..60}; do
     if ctl get --raw=/readyz >/dev/null 2>&1; then break; fi
     sleep 2
 done
 ctl get --raw=/readyz
-docker cp "$SCHEDULER" "$server:/bin/lab-scheduler"
-docker exec -d "$server" /bin/lab-scheduler --kubeconfig=/var/lib/rancher/k3s/server/cred/scheduler.kubeconfig --leader-elect=false --secure-port=0
+if [[ ${1:-} != --worker ]]; then
+    docker cp "$SCHEDULER" "$server:/bin/lab-scheduler"
+    docker exec -d "$server" /bin/lab-scheduler --kubeconfig=/var/lib/rancher/k3s/server/cred/scheduler.kubeconfig --leader-elect=false --secure-port=0
+fi
 ctl create namespace ops-lab
 for account in events-reader phase-reader; do ctl create serviceaccount "$account"; done
 ctl create role events-reader --resource=events --verb=list
@@ -68,25 +80,34 @@ config = {
 PY
 metrics=$(docker create --network="container:$server" \
     registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.15.0@sha256:db384bf43222b066c378e77027a675d4cd9911107adba46c2922b3a55e10d6fb \
-    --kubeconfig=/lab-config --resources=pods --namespaces=ops-lab --metric-allowlist=kube_pod_status_phase)
+    --kubeconfig=/lab-config --resources=pods --namespaces=ops-lab --metric-allowlist=kube_pod_status_phase,kube_pod_status_ready,kube_pod_container_status_restarts_total)
 tar -C "$work" --owner=65534 --group=65534 --transform=s/config/lab-config/ -cf - config | docker cp -a - "$metrics:/"
 docker start "$metrics" >/dev/null
 for attempt in {1..45}; do
     if ctl get serviceaccount default >/dev/null 2>&1; then break; fi
     sleep 1
 done
-ctl run lab-pod --image=registry.k8s.io/pause:3.10 --restart=Never
 api=$(docker port "$server" 6443/tcp)
 ksm=$(docker port "$server" 8080/tcp)
-for attempt in {1..45}; do
-    if report=$(python3 "$(dirname "$0")/../k3s_status.py" --ca "$work/ca.crt" \
-        --token-file "$work/events-reader" --api-port "${api##*:}" --metrics-port "${ksm##*:}"); then
-        if grep -q pending_with_scheduling_warning <<<"$report"; then
-            echo "$report"
-            exit 0
+observe() {
+    local report
+    for attempt in {1..60}; do
+        if report=$(python3 "$test_dir/../k3s_status.py" --ca "$work/ca.crt" \
+            --token-file "$work/events-reader" --api-port "${api##*:}" --metrics-port "${ksm##*:}"); then
+            if python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["state"] != sys.argv[1])' "$1" <<<"$report"; then
+                echo "$report"
+                return 0
+            fi
         fi
-    fi
-    sleep 2
-done
-echo "$report"
-exit 1
+        sleep 2
+    done
+    echo "$report"
+    ctl get pod lab-pod -o 'jsonpath={.status.containerStatuses[0].state.waiting.reason}'
+    return 1
+}
+if [[ ${1:-} == --worker ]]; then
+    source "$test_dir/k3s_recovery.sh"
+else
+    ctl run lab-pod --image=registry.k8s.io/pause:3.10 --restart=Never
+    observe pending_with_scheduling_warning
+fi
