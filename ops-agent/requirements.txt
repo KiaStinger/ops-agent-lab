@@ -70,3 +70,7 @@ openshift-client>=1.0
 fastapi>=0.109
 # ASGI-сервер. [standard] включает uvloop + websockets.
 uvicorn[standard]>=0.27
+
+# Синхронный WebSocket-клиент для сквозной проверки рукопожатия.
+websockets>=14
+httpx>=0.27
