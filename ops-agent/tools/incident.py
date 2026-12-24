@@ -445,13 +445,13 @@ class IncidentCorrelatorTool(BaseTool):
             peak_mi = max(mem_series)
             n = len(mem_series)
             first_avg = sum(mem_series[: n // 3]) / (n // 3)
-            last_avg  = sum(mem_series[-n // 3 :]) / (n // 3)
+            last_avg  = sum(mem_series[-(n // 3) :]) / (n // 3)
             growth = (last_avg - first_avg) / max(first_avg, 1) * 100
 
             if growth > 25:
                 pattern = "leak"
                 pattern_label = (
-                    f"🔴 Утечка памяти — рост {growth:.0f}% за час. "
+                    f"🔴 Возможная утечка памяти — рост {growth:.0f}% за час. "
                     "Необходимо профилировать приложение (heap dump, pprof)."
                 )
             elif peak_mi >= limit_mi * 0.95:
@@ -463,8 +463,8 @@ class IncidentCorrelatorTool(BaseTool):
             else:
                 pattern = "marginal"
                 pattern_label = (
-                    f"⚪ Лимит недостаточен даже при нормальной нагрузке "
-                    f"(avg {sum(mem_series)/len(mem_series):.0f}Mi > {limit_mi}Mi)."
+                    f"⚪ Превышение лимита не подтверждено "
+                    f"(avg {sum(mem_series)/len(mem_series):.0f}Mi < {limit_mi}Mi)."
                 )
         elif limit_mi > 0:
             pattern = "no_data"
@@ -476,9 +476,9 @@ class IncidentCorrelatorTool(BaseTool):
 
         # Рекомендованный лимит
         if pattern == "leak":
-            recommended_mi = int(peak_mi * 2.0)   # 2× при утечке — запас + time to react
+            recommended_mi = max(limit_mi, int(peak_mi * 2.0))   # 2× при утечке — запас + time to react
         else:
-            recommended_mi = int(peak_mi * 1.5)   # +50% при всплеске / недостатке данных
+            recommended_mi = max(limit_mi, int(peak_mi * 1.5))   # +50% при всплеске / недостатке данных
 
         increase_pct = int((recommended_mi - limit_mi) / max(limit_mi, 1) * 100)
         increase_abs = recommended_mi - limit_mi
@@ -503,12 +503,14 @@ class IncidentCorrelatorTool(BaseTool):
 
         # Конкретные рекомендации по паттерну
         recommendations = []
-        if pattern == "leak":
+        if pattern == "marginal":
+            recommendations = ["Сверь время OOM и полноту метрик до изменения лимита"]
+        elif pattern == "leak":
             recommendations = [
                 "Сделай heap dump приложения для поиска утечки",
                 "Добавь мониторинг: alertmanager на рост >80% лимита",
-                f"Увеличь limit до {recommended_mi}Mi как временную меру",
-                "Настрой автоматический рестарт через livenessProbe с failureThreshold=1",
+                f"Проверь запас на ноде перед изменением лимита до {recommended_mi}Mi",
+                "Проверь перезапуски и параметры livenessProbe",
             ]
         elif pattern == "burst":
             recommendations = [

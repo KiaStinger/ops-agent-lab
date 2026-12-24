@@ -45,6 +45,14 @@ jobs:
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: docker compose up -d --build --wait --wait-timeout 120 receiver alertmanager
       - run: python ops-agent/tests/browser_smoke.py
+      - name: Verify real ServiceDown and recovery under HTTP load
+        run: |
+          python -m venv "$RUNNER_TEMP/backend"
+          "$RUNNER_TEMP/backend/bin/python" -m pip install -r backend-service/requirements.txt
+          container=$(docker create prom/prometheus:v2.53.1)
+          trap 'docker rm "$container"' EXIT
+          docker cp "$container:/bin/prometheus" "$RUNNER_TEMP/prometheus"
+          BACKEND_PYTHON="$RUNNER_TEMP/backend/bin/python" PROMETHEUS_BIN="$RUNNER_TEMP/prometheus" python ops-agent/tests/recovery_smoke.py
       - if: always()
         run: docker compose down
   compose:
