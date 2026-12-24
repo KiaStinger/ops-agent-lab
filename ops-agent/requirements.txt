@@ -50,6 +50,7 @@ ansible-runner>=2.3
 # Клиент для Prometheus HTTP API.
 # PromQL-запросы, получение метрик, проверка здоровья.
 prometheus-api-client>=0.5
+prometheus-client==0.22.1
 
 # HTTP-клиент для Grafana API (создание дашбордов, datasources).
 requests>=2.31
