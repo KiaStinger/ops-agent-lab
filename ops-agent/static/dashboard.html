@@ -36,6 +36,10 @@ i{font:600 13px system-ui;background:#edf1f6;color:#485c75;border-radius:6px;pad
 .pending,.stale{color:#935000;background:#fff3ce}
 details,.event{border-top:1px solid #e4e9f2;padding:14px 0}
 details:last-child,.event:last-child{padding-bottom:0}
+.event summary b{width:auto}
+.context{margin:14px 0 2px;padding:16px;background:#f5f7fb;border-radius:10px}
+.context p{padding:4px 0}
+.context b{display:block;margin-top:10px}
 summary{cursor:pointer;flex-wrap:wrap;list-style:none}
 summary:before{content:'›';color:#48628a;font:bold 22px monospace}
 [open] summary:before{transform:rotate(90deg)}
@@ -91,12 +95,57 @@ function chart(s){
     '<path stroke="#9aa9bc" stroke-dasharray="4 4" d="M0 '+y(s.threshold)+'h300"/>'+
     '<path d="'+line+'" stroke="'+color+'" stroke-width="2" fill="none"/>'+dots+'</svg>';
 }
-let rows=[];
+let rows=[], revision;
+const sourceLabels={missing:'Журнал ещё не создан',empty:'Записей за период нет',
+  unavailable:'Источник недоступен',observed:'Получены данные',sample:'Неполная выборка'};
+async function loadContext(item,index){
+  const box=item.querySelector('.context');
+  if(!item.open||box.dataset.busy)return;
+  box.dataset.busy='1';
+  box.textContent='Загрузка контекста…';
+  try{
+    const response=await fetch('/api/dashboard/episodes/'+revision+'/'+index,{signal:AbortSignal.timeout(16000)});
+    if(response.status===409){
+      box.textContent='Снимок изменился или интервал некорректен. Обновите историю и панель.';
+      return;
+    }
+    if(!response.ok)throw Error();
+    const {logs,starts,end}=await response.json();
+    box.replaceChildren();
+    function line(tag,text){
+      const node=document.createElement(tag);
+      node.textContent=text;
+      box.append(node);
+    }
+    line('small','До '+utc(end)+' · совпадение по времени не доказывает причину сбоя');
+    line('b','Loki · '+sourceLabels[logs.state]);
+    line('p','С '+utc(logs.start)+(logs.truncated?' · только последний час эпизода':''));
+    if(logs.requests!==undefined)
+      line('p','Запросов /process · '+logs.requests+'   |   HTTP 5xx · '+logs.http_5xx+'   |   Дольше 500 мс · '+logs.over_500_ms);
+    line('b','Запуски backend-service · '+sourceLabels[starts.state]);
+    line('p','С учётом 30 минут до начала эпизода');
+    for(const e of starts.events){
+      const change=e.changed===null?'':e.changed?' · образ изменился':' · тот же образ';
+      line('p',utc(e.at)+(e.phase==='before'?' · до начала':' · во время эпизода')+change);
+    }
+  }catch{
+    box.textContent='Контекст недоступен. Закройте и откройте эпизод для повтора.';
+  }finally{delete box.dataset.busy}
+}
 function events(){
   const filter=el('filter').value;
-  el('events').innerHTML=rows.filter(r=>!filter||r.status===filter).map(r=>
-    '<div class="event row"><b>'+r.name+'</b><time>'+utc(r.starts_at)+(r.ends_at?' → '+utc(r.ends_at):'')+
-    '</time>'+badge(r.status)+'</div>').join('')||'<p>Нет событий для показа</p>';
+  const list=el('events');
+  list.replaceChildren();
+  rows.forEach((r,index)=>{
+    if(filter&&r.status!==filter)return;
+    const item=document.createElement('details');
+    item.className='event';
+    item.innerHTML='<summary><b>'+r.name+'</b><time>'+utc(r.starts_at)+(r.ends_at?' → '+utc(r.ends_at):'')+
+      '</time><span class="push">'+badge(r.status)+'</span></summary><div class="context" aria-live="polite"></div>';
+    item.ontoggle=()=>loadContext(item,index);
+    list.append(item);
+  });
+  if(!list.childElementCount)list.textContent='Нет событий для показа';
 }
 function render({at,signals,history:h}){
   el('stamp').textContent=utc(at*1000).slice(11);
@@ -110,8 +159,11 @@ function render({at,signals,history:h}){
   el('source').className=h.state;
   el('source').textContent=h.state==='unknown'?'Снимок недоступен · выполните make dashboard-sync':
     (h.state==='stale'?'Снимок устарел · выполните make dashboard-sync · ':'Снимок · ')+utc(h.at*1000)+' · до 50 эпизодов';
-  rows=h.items;
-  events();
+  if(!h.revision||revision!==h.revision){
+    revision=h.revision;
+    rows=h.items;
+    events();
+  }
 }
 async function refresh(){
   if(el('refresh').disabled)return;
@@ -123,7 +175,7 @@ async function refresh(){
     el('error').textContent='';
   }catch{
     el('error').textContent='Не удалось получить данные. Проверьте доступ к панели.';
-    rows=[];
+    rows=[]; revision=null;
     for(const id of ['cards','events','source','rules','stamp'])el(id).textContent='';
   }finally{el('refresh').disabled=false}
 }

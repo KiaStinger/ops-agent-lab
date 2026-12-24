@@ -8,6 +8,10 @@ from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dashboard
 from webhook_smoke import send, wait_for
 
 
@@ -63,6 +67,15 @@ if __name__ == "__main__":
             assert latest["image"] == subprocess.check_output(
                 ["docker", "inspect", "--format", "{{.Image}}", container], text=True).strip()
             assert report["http_5xx"] == codes.count(500)
+            subprocess.run(["make", "dashboard-sync"], check=True)
+            saved = dashboard.history(dashboard.SNAPSHOT, int(time.time()))
+            index = next(i for i, item in enumerate(saved["items"])
+                         if item["starts_at"] == start.isoformat() and item["name"] == "HighLatency")
+            detail = dashboard.context(saved["revision"], index, os.getenv("LOKI_URL", "http://127.0.0.1:3100"))
+            assert detail["logs"]["requests"] == 5
+            assert detail["logs"]["http_5xx"] == codes.count(500)
+            assert detail["starts"]["events"][-1]["phase"] == "before"
+            assert "image" not in json.dumps(detail) and fingerprint not in json.dumps(detail)
             print("Matched all five in-window requests and their HTTP error count.")
             break
         time.sleep(2)

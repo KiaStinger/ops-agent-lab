@@ -125,6 +125,14 @@ def dashboard_data(role=Depends(dashboard_user)):
     return dashboard.snapshot(url)
 
 
+@app.get("/api/dashboard/episodes/{revision}/{index}")
+def episode_context(revision: str, index: int, role=Depends(dashboard_user)):
+    result = dashboard.context(revision, index, os.getenv("LOKI_URL", "http://127.0.0.1:3100"))
+    if result is None:
+        raise HTTPException(409, "Refresh dashboard snapshot")
+    return result
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index(origin=Depends(operator)):
     return (BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")

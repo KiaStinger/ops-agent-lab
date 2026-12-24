@@ -16,7 +16,7 @@ def test_receiver_projection(tmp_path):
     for status in ("firing", "resolved"):
         alert.update(status=status, endsAt="2026-01-01T00:01:00Z")
         inbox.accept(dict(version="4", alerts=[alert]))
-        view.export(list(inbox.records.values()), path)
+        view.export(list(inbox.records.values()), path, "lab")
         assert "private" not in path.read_text() and path.stat().st_mode & 0o777 == 0o600
         at = json.loads(path.read_text())["at"]
         h = view.history(path, at + 300)
@@ -28,9 +28,9 @@ def test_receiver_projection(tmp_path):
     for invalid in ([dict(row, ends_at="2025-01-01T00:00:00Z")], [dict(row, name="other")],
                     [dict(row, status="unknown")], [row]*1001, {}):
         with pytest.raises(ValueError):
-            view.export(invalid, path)
+            view.export(invalid, path, "lab")
         assert view.history(path, at) == h
-    view.export([row]*51, path)
+    view.export([row]*51, path, "lab")
     assert len(view.history(path, int(time.time()))["items"]) == 50
     path.write_text("invalid")
     assert view.history(path, at)["state"] == "unknown"
@@ -65,3 +65,27 @@ def test_independent_sources(tmp_path, monkeypatch):
     assert (down["alert"], down["state"]) == ("pending", "breach")
     assert latency["alert"] == errors["alert"] == "unknown"
     assert latency["state"] == "within_limit"
+
+
+def test_context_bounds(tmp_path, monkeypatch):
+    path = tmp_path / "snapshot"
+    monkeypatch.setattr(view, "SNAPSHOT", path)
+    row = dict(name="ServiceDown", starts_at="2024-01-01T00:00:00Z",
+               ends_at="2024-01-01T00:00:00Z", status="resolved")
+    view.export([row], path, "lab")
+    saved = json.loads(path.read_text())
+    assert view.context(saved["revision"], 0, "") is None
+    path.write_text(json.dumps(dict(saved, revision="x"*32)))
+    assert view.history(path, saved["at"])["state"] == "unknown"
+    with pytest.raises(ValueError):
+        view.export([row], path, "invalid project")
+    view.export([dict(row, status="firing")], path, "lab")
+    def failed(*args):
+        raise OSError()
+    monkeypatch.setattr(view.correlate, "log_window", failed)
+    monkeypatch.setattr(view.deployments, "history", failed)
+    saved = json.loads(path.read_text())
+    report = view.context(saved["revision"], 0, "")
+    assert report["logs"]["state"] == report["starts"]["state"] == "unavailable"
+    assert datetime.fromisoformat(report["end"]).timestamp() == saved["at"]
+    assert datetime.fromisoformat(report["logs"]["start"]).timestamp() == saved["at"] - 3600
