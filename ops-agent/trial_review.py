@@ -4,6 +4,9 @@ import fcntl
 import json
 import os
 import re
+import signal
+import socket
+import socketserver
 import sqlite3
 import subprocess
 import time
@@ -13,6 +16,7 @@ from pathlib import Path
 from deployments import docker
 from preview import observe
 from trial import TrialLedger
+from review_access import authorize, peer_uid
 
 ROOT = Path(__file__).resolve().parents[1] / "data" / "trials"
 OPEN = "state NOT IN ('recovered', 'rolled_back', 'reviewed')"
@@ -41,7 +45,8 @@ def exclusive(project, *, require_idle=True):
         yield path
 
 
-def inspect_or_close(project, request_id=None):
+def inspect_or_close(project, access, request_id=None):
+    actor = access(request_id is not None)
     with exclusive(project, require_idle=False) as path, closing(sqlite3.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = active(db, project)
@@ -59,26 +64,92 @@ def inspect_or_close(project, request_id=None):
         health = docker("inspect", "--format", "{{.State.Health.Status}}", target.container)
         if health != "healthy" or observe() != target:
             raise ValueError("backend unhealthy or changed")
+        if access(True) != actor:
+            raise PermissionError
         db.execute("UPDATE trials SET state='reviewed' WHERE id=?", (request_id,))
         db.execute("UPDATE requests SET status='reviewed' WHERE id=?", (request_id,))
-        db.execute("INSERT INTO audit VALUES (NULL, ?, ?, 'local-review', 'reviewed')",
-                   (request_id, int(time.time())))
+        db.execute("INSERT INTO audit VALUES (NULL, ?, ?, ?, 'reviewed')",
+                   (request_id, int(time.time()), actor.subject))
         return {"request_id": request_id, "state": "reviewed"}
+
+
+class Handler(socketserver.StreamRequestHandler):
+    timeout = 3
+
+    def handle(self):
+        try:
+            uid = peer_uid(self.connection)
+            command = self.rfile.readline(64)
+            if command == b"status\n":
+                rid = None
+            elif re.fullmatch(rb"close [0-9a-f]{32}\n", command):
+                rid = command[6:-1].decode("ascii")
+            else:
+                raise ValueError
+
+            def access(write):
+                if write and not self.server.disposable:
+                    raise PermissionError
+                return authorize(self.server.policy, self.server.project, uid, write)
+
+            reply = inspect_or_close(self.server.project, access, rid)
+        except PermissionError:
+            reply = {"error": "access denied"}
+        except BlockingIOError:
+            reply = {"error": "trial runner or review is active"}
+        except (ValueError, KeyError, OSError, sqlite3.Error, subprocess.SubprocessError):
+            reply = {"error": "check policy, ledger, request ID and backend health/profile"}
+        try:
+            self.wfile.write(json.dumps(reply).encode() + b"\n")
+        except OSError:
+            pass
+
+
+@contextmanager
+def listener(path, policy, project, disposable):
+    # Use a trusted server-owned directory. Never unlink an existing endpoint on startup.
+    with socketserver.UnixStreamServer(str(path), Handler) as server:
+        try:
+            os.chmod(path, 0o660)
+            server.policy = policy
+            server.project = project
+            server.disposable = disposable
+            yield server
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def request(path, command):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(55)
+        client.connect(str(path))
+        client.sendall(command.encode() + b"\n")
+        with client.makefile("rb") as stream:
+            return json.loads(stream.readline())
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--close", metavar="REQUEST_ID")
+    parser.add_argument("--socket", type=Path, default=ROOT.parent / "review.sock")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--close", metavar="REQUEST_ID")
+    mode.add_argument("--serve", type=Path, metavar="POLICY")
     args = parser.parse_args(argv)
-    if args.close is not None and os.getenv("DISPOSABLE_LAB") != "1":
-        parser.error("closure requires DISPOSABLE_LAB=1")
     try:
-        project = json.loads(docker("compose", "config", "--format", "json", "--no-interpolate"))["name"]
-        print(json.dumps(inspect_or_close(project, args.close)))
-    except BlockingIOError:
-        parser.error("trial runner or review is active")
-    except (ValueError, KeyError, OSError, sqlite3.Error, subprocess.SubprocessError):
-        parser.error("check ledger, request ID, project and backend health/profile")
+        if args.serve is not None:
+            project = json.loads(docker("compose", "config", "--format", "json", "--no-interpolate"))["name"]
+            signal.signal(signal.SIGTERM, signal.default_int_handler)
+            with listener(args.socket, args.serve, project, os.getenv("DISPOSABLE_LAB") == "1") as server:
+                server.serve_forever()
+            return
+        reply = request(args.socket, "status" if args.close is None else "close " + args.close)
+        if "error" in reply:
+            parser.error(reply["error"])
+        print(json.dumps(reply))
+    except KeyboardInterrupt:
+        return
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        parser.error("review service unavailable")
 
 
 if __name__ == "__main__":
