@@ -118,3 +118,21 @@ make -s episodes | python3 ops-agent/correlate.py --project "$PROJECT" \
 - VM_EXPORTER — статический Linux amd64 Node Exporter. В [задаче linux-vm](../.github/workflows/agent.yml) показана подготовка файлов для Debian trixie и проверка контрольной суммы версии 1.9.1.
 
 Гость работает без дисков, сетевых карт и общих папок. Внутри него тест читает серии CPU и доступной памяти через loopback, останавливает только гостевой Node Exporter и проверяет недоступность endpoint. Успех требует обеих отметок VM_METRICS_OK и VM_EXPORTER_STOP_OK. Тест не проверяет доступ из внешнего Prometheus, systemd или journald.
+
+### Внешняя проверка одной VM
+
+Запусти `bash ops-agent/tests/vm_smoke.sh --external`. Дополнительно нужны Python 3.11+, xz, Prometheus 2.53.1 и Blackbox Exporter 0.26.0 в PATH. В VM_MODULES укажи каталог модулей одного ядра Debian cloud, соответствующего VM_KERNEL. Тест загружает failover, net_failover и virtio_net из файлов .ko.xz. Гостю требуется BusyBox с insmod и httpd. В CI архивы инструментов проверяются по SHA-256.
+
+Этот вариант добавляет изолированную сеть QEMU с restrict=on. На loopback хоста нужны свободные порты 19100 для Node Exporter, 18082 для HTTP, 19115 для Blackbox Exporter и 19091 для Prometheus. Приложение стенда — BusyBox httpd со статическим ответом /health. Проба проверяет код 200 и начало тела ответа. Тест по очереди останавливает экспортёр, восстанавливает его, останавливает HTTP, выключает VM и останавливает Blackbox Exporter. После завершения стенд удаляется.
+
+Во время теста команда `make vm-status` читает JSON из двух результатов PromQL. Для своего тестового Prometheus задай PROMETHEUS_URL. Нужны задания vm-node и vm-http для одной VM, как в [конфигурации стенда](tests/vm_external.sh). Интервал сбора 3 с. Образцы возрастом 15 с и старше отбрасываются.
+
+| state | node_scrape | http_probe | Что проверить |
+| --- | --- | --- | --- |
+| both_ok | 1 | 1 | Оба сигнала в норме |
+| node_scrape_failed | 0 | 1 | Путь сбора метрик и Node Exporter |
+| http_probe_failed | 1 | 0 | HTTP-сервис, ответ и доступность маршрута |
+| both_failed | 0 | 0 | Общий путь до VM и её состояние |
+| unknown | null или число | null или число | Хотя бы один сигнал отсутствует или неоднозначен. Проверь Prometheus и сбор данных Blackbox Exporter |
+
+При сбое сбора с Blackbox Exporter значение http_probe становится null. Одиночный отрицательный результат не доказывает остановку процесса. Две проверки выполняются последовательно и могут относиться к разным моментам перехода.
