@@ -19,7 +19,7 @@ jobs:
         run: |
           python -m pip install -r requirements.txt pytest coverage
           python -c "import main, web, groq, agent.llm_gemini"
-          python -m coverage run --branch --source=agent,tools,investigate,watch,receiver,web,main,correlate,deployments,evaluate,vm -m pytest -m 'not integration'
+          python -m coverage run --branch --source=agent,tools,investigate,watch,receiver,web,main,correlate,deployments,evaluate,vm,unit_status -m pytest -m 'not integration'
           python -m coverage report
       - run: make demo
       - run: make evaluate
@@ -57,7 +57,7 @@ jobs:
         run: |
           docker run --rm -i -v "$PWD/ops-agent:/agent:ro" debian:trixie-slim bash -seu <<'VM'
           apt-get update -qq
-          apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio curl ca-certificates xz-utils python3
+          apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio curl ca-certificates xz-utils python3 systemd libkmod2
           cd /tmp
           kernel=$(apt-cache depends linux-image-cloud-amd64 | awk '/Depends: linux-image-/{print $2; exit}')
           apt-get download "$kernel"
@@ -81,4 +81,5 @@ jobs:
           export VM_KERNEL
           bash /agent/tests/vm_smoke.sh
           bash /agent/tests/vm_smoke.sh --external
+          bash /agent/tests/systemd_smoke.sh
           VM

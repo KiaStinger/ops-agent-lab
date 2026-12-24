@@ -154,3 +154,7 @@ evaluate:  ## Score built-in synthetic triage cases offline
 .PHONY: vm-status
 vm-status:  ## Read the single-guest Prometheus and HTTP probe signals
 	@python3 ops-agent/vm.py
+
+.PHONY: unit-status
+unit-status:  ## Read local ops-lab.service state and recent journal counts
+	@python3 ops-agent/unit_status.py
