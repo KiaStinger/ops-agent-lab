@@ -81,3 +81,12 @@ def test_live_socket(policy, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         review.main(args)
     assert "unavailable" in capsys.readouterr().err
+
+
+def test_unmapped_peer_is_denied(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setattr(Path, "read_text", lambda self: str(os.getuid()))
+    first, second = socket.socketpair()
+    with first, second, pytest.raises(PermissionError):
+        peer_uid(second)

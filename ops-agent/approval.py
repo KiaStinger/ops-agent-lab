@@ -6,7 +6,7 @@ import uuid
 from contextlib import closing
 from dataclasses import asdict, replace
 
-from approval_policy import check, decide, propose
+from approval_policy import Preview, Target, check, decide, propose
 
 TERMINAL = {"approved_preview", "approved_trial", "rejected", "expired", "policy_changed", "target_changed"}
 
@@ -37,7 +37,19 @@ class Ledger:
                        (plan.request_id, plan.created, actor.subject))
         return plan
 
-    def review(self, plan, actor, decision, observe):
+    def load(self, request_id):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT plan,status FROM requests WHERE id=?", (request_id,)).fetchone()
+        if not row:
+            raise KeyError("unknown request")
+        fields = json.loads(row[0])
+        fields["target"] = Target(**fields["target"])
+        plan = Preview(**fields)
+        if plan.request_id != request_id:
+            raise ValueError("inconsistent request")
+        return plan, row[1]
+
+    def review(self, plan, actor, decision, observe, *, reauthorize=None):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT plan, status FROM requests WHERE id=?", (plan.request_id,)).fetchone()
@@ -53,6 +65,8 @@ class Ledger:
                 if outcome == "eligible":
                     current = observe()
                     outcome = decide(plan, actor, decision, current, int(time.time()))
+            if reauthorize is not None and reauthorize() != actor:
+                raise PermissionError
             if outcome in TERMINAL:
                 db.execute("UPDATE requests SET status=? WHERE id=?", (outcome, plan.request_id))
             db.execute("INSERT INTO audit VALUES (NULL, ?, ?, ?, ?)",
