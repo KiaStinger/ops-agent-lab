@@ -28,6 +28,25 @@ jobs:
       - run: make demo
       - run: make evaluate
       - run: docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v2.53.1 test rules alerts.test.yml
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      DISPOSABLE_LAB: "1"
+      COMPOSE_PROJECT_NAME: browser-lab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r ops-agent/requirements.txt 'playwright>=1.51,<2'
+      - run: python -m playwright install --with-deps chromium --only-shell
+      - run: docker compose up -d --build --wait --wait-timeout 120 receiver alertmanager
+      - run: python ops-agent/tests/browser_smoke.py
+      - if: always()
+        run: docker compose down
   compose:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
