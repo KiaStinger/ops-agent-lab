@@ -420,9 +420,17 @@
   function renderTarget() { return specialistTarget || stream; }
 
   // ── WebSocket ──────────────────────────────────────────────
-  function connect() {
+  async function connect() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${location.host}/ws`);
+    try {
+      const response = await fetch('/ws-ticket', {method: 'POST', cache: 'no-store'});
+      if (!response.ok) throw new Error();
+      const {ticket} = await response.json();
+      ws = new WebSocket(`${proto}//${location.host}/ws`, ['ops-v1', ticket]);
+    } catch {
+      setStatus('off', 'Connection failed — reload to retry');
+      return;
+    }
 
     ws.onopen    = () => setStatus('idle',   'Connected');
     ws.onclose   = () => { setStatus('off',  'Disconnected'); setTimeout(connect, 3000); };
