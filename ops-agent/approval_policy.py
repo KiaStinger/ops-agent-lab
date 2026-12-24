@@ -1,8 +1,8 @@
-"""Versioned, preview-only policy. Callers supply identities from trusted context."""
+"""Versioned lab policy. Callers supply identities from trusted context."""
 from dataclasses import dataclass
 import re
 
-VERSION = "lab-latency-v1"
+VERSION = "lab-latency-v2"
 TTL = 300
 
 
@@ -38,6 +38,7 @@ class Preview:
     service: str = "backend-service"
     new_rate: str = "0.08"
     new_maximum: str = "600"
+    lab_trial: bool = False
 
 
 def propose(request_id, actor, target, now):
@@ -72,4 +73,16 @@ def decide(plan, actor, decision, current, now):
         return "observation_failed"
     if current != plan.target:
         return "target_changed"
-    return "approved_preview"
+    return "approved_trial" if plan.lab_trial is True else "approved_preview"
+
+
+def permit_trial(plan, actor, current, now):
+    if plan.lab_trial is not True or actor.role != "requester" or actor.subject != plan.requester:
+        return "not_permitted"
+    if plan.policy != VERSION:
+        return "policy_changed"
+    if not plan.created <= now < plan.expires:
+        return "expired"
+    if current != plan.target:
+        return "target_changed"
+    return "applying"
