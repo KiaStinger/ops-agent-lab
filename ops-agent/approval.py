@@ -4,11 +4,11 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from approval_policy import check, decide, propose
 
-TERMINAL = {"approved_preview", "rejected", "expired", "policy_changed", "target_changed"}
+TERMINAL = {"approved_preview", "approved_trial", "rejected", "expired", "policy_changed", "target_changed"}
 
 
 def encode(plan):
@@ -29,8 +29,8 @@ class Ledger:
                 );
             """)
 
-    def request(self, actor, target):
-        plan = propose(uuid.uuid4().hex, actor, target, int(time.time()))
+    def request(self, actor, target, *, lab_trial=False):
+        plan = replace(propose(uuid.uuid4().hex, actor, target, int(time.time())), lab_trial=lab_trial)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("INSERT INTO requests VALUES (?, ?, 'pending')", (plan.request_id, encode(plan)))
             db.execute("INSERT INTO audit VALUES (NULL, ?, ?, ?, 'pending')",
