@@ -49,6 +49,8 @@ if __name__ == "__main__":
         report = json.loads(result.stdout)
         if report.get("requests") == 5:
             assert report["alertmanager_status"] == "resolved"
+            assert report["runbook"] == "runbooks/HighLatency.md"
+            assert report["signal_at_start"] == report["metrics"]["checks"]["HighLatency"]["state"]
             assert report["metrics"]["requested_at"] == start.isoformat()
             scrape = report["metrics"]["checks"]["ServiceDown"]
             assert scrape["value"] == 1 and scrape["evaluated_at"] == start.timestamp()
