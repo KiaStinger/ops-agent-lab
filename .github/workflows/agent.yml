@@ -46,3 +46,26 @@ jobs:
         run: docker compose ps --all
       - if: always()
         run: docker compose down
+  linux-vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Node Exporter inside a diskless Linux guest
+        run: |
+          docker run --rm -i -v "$PWD/ops-agent/tests/vm_smoke.sh:/test.sh:ro" debian:trixie-slim bash -seu <<'VM'
+          apt-get update -qq
+          apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio curl ca-certificates
+          cd /tmp
+          kernel=$(apt-cache depends linux-image-cloud-amd64 | awk '/Depends: linux-image-/{print $2; exit}')
+          apt-get download "$kernel"
+          dpkg-deb -x linux-image-*.deb guest
+          file=node_exporter-1.9.1.linux-amd64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/prometheus/node_exporter/releases/download/v1.9.1/$file" -o "$file"
+          echo "becb950ee80daa8ae7331d77966d94a611af79ad0d3307380907e0ec08f5b4e8  $file" | sha256sum -c -
+          tar xzf "$file"
+          export VM_BUSYBOX=/usr/bin/busybox VM_EXPORTER=/tmp/node_exporter-1.9.1.linux-amd64/node_exporter
+          VM_KERNEL=$(echo /tmp/guest/boot/vmlinuz-*) bash /test.sh
+          VM

@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from deployments import DEFAULT_DB, history
-from investigate import GUIDANCE, investigate, query, query_path
+from investigate import investigate, query, query_path
 from receiver import RUNBOOKS, timestamp
 
 LIMIT = 1000
@@ -89,6 +89,31 @@ def correlate(record, project, url):
     return report
 
 
+ASSESSMENT = {
+    "HighLatency": "Compare p50, p95 and p99 with request volume over the episode.",
+    "HighErrorRate": "Compare error rate and request volume over the episode. Check the trend.",
+    "ServiceDown": "Check the application health and metrics endpoints separately. Inspect target errors.",
+}
+
+
+def guidance(alert, checks):
+    """Keep delivered alert identity separate from the first runbook to consult."""
+    state = checks[alert]["state"]
+    first = alert
+    if checks["ServiceDown"]["state"] == "breach":
+        first = "ServiceDown"
+    elif alert == "HighLatency" and checks["HighErrorRate"]["state"] == "breach":
+        first = "HighErrorRate"
+
+    if first != alert or state == "breach":
+        step = ASSESSMENT[first]
+    elif state == "within_limit":
+        step = "Review the rule history and evaluation window. One sample cannot confirm recovery."
+    else:
+        step = "Verify metric availability and rule history before interpreting the alert."
+    return {"signal_at_start": state, "first_runbook": RUNBOOKS[first], "next_check": step}
+
+
 def diagnose(report, record, prometheus):
     """Use the same instant for all signals, including after resolution."""
     at = report["start"]
@@ -104,7 +129,7 @@ def diagnose(report, record, prometheus):
     for check in metrics["checks"].values():
         check["path"] = query_path(check["promql"], at)
     return dict(report, metrics=metrics, alertmanager_status=record["status"],
-                next_check=GUIDANCE[report["alert"]])
+                **guidance(report["alert"], metrics["checks"]))
 
 
 def main():
