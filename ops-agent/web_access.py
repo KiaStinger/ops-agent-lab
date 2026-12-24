@@ -8,8 +8,8 @@ def valid_password(value):
     return re.fullmatch(r"[!-~]{24,128}", value) is not None
 
 
-def authenticated(credentials, password):
-    return (credentials is not None and credentials.username == "ops"
+def authenticated(credentials, password, username="ops"):
+    return (credentials is not None and credentials.username == username
             and valid_password(password)
             and secrets.compare_digest(credentials.password.encode(), password.encode()))
 

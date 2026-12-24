@@ -166,3 +166,7 @@ vm-diagnose:  ## Combine the lab VM's HTTP, systemd and journal signals via Prom
 .PHONY: preview
 preview:  ## Simulate review of the lab slow profile without changing the backend
 	@python3 ops-agent/preview.py
+
+.PHONY: dashboard-sync
+dashboard-sync:  ## Export sanitized receiver history for the local dashboard
+	@docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/dashboard.py

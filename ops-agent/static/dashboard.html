@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Обзор инцидентов · Ops Agent Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7fb;color:#17273e;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#13243c;color:white}
+nav,main{width:min(1120px,92%);margin:auto}
+nav,.row,summary{display:flex;align-items:center;gap:14px}
+nav{padding:17px 0}
+nav b{font-size:18px}
+nav a{color:white}
+nav span{color:#c4d2e4;font-size:13px}
+.push{margin-left:auto}
+main{padding:34px 0 64px}
+.row{justify-content:space-between;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,4vw,32px);letter-spacing:-.04em}
+h2{font-size:20px;letter-spacing:-.02em}
+small,p,time{font-size:14px;color:#536781}
+button,select{font:inherit;font-weight:500;border:1px solid #cad5e3;border-radius:8px;padding:8px 14px;background:white;color:inherit;cursor:pointer}
+button{background:#2457ce;color:white;border-color:transparent}
+button:hover{background:#1948b5}
+button:disabled{opacity:.6}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+section,article{background:white;border:1px solid #dde4ee;border-radius:14px;box-shadow:0 2px 4px #10274805;padding:21px}
+section{margin-top:22px}
+section>.row{margin-bottom:15px}
+strong{display:block;font-size:30px;letter-spacing:-.03em;margin:5px 0}
+article svg{width:100%;height:62px;display:block;margin:12px 0;background:repeating-linear-gradient(#edf1f8 0 1px,transparent 1px 30px)}
+i{font:600 13px system-ui;background:#edf1f6;color:#485c75;border-radius:6px;padding:5px 9px;white-space:nowrap}
+.breach,.firing,#error{color:#af253a;background:#ffedf0}
+.within_limit,.resolved{color:#066850;background:#e1f7ef}
+.pending,.stale{color:#935000;background:#fff3ce}
+details,.event{border-top:1px solid #e4e9f2;padding:14px 0}
+details:last-child,.event:last-child{padding-bottom:0}
+summary{cursor:pointer;flex-wrap:wrap;list-style:none}
+summary:before{content:'›';color:#48628a;font:bold 22px monospace}
+[open] summary:before{transform:rotate(90deg)}
+summary b{width:155px}
+details p{padding:10px 0 2px 27px}
+a{color:#2157ca}
+#error:not(:empty){padding:12px;margin-top:14px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}summary small{order:3;width:100%;margin-left:26px}nav,.row,summary{gap:8px}section,article{padding:16px}nav b{font-size:15px}summary b{width:auto}nav span{font-size:11px}}
+</style>
+<header><nav>
+<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#396ff0"/><path d="M4 17H10L14 8L18 24L22 14L24 17H28" stroke="white" fill="none" stroke-width="2.3" stroke-linejoin="round"/></svg>
+<b>Ops Agent Lab</b><span class="push">Только чтение</span><a hidden id="chat" href="/">Чат</a>
+</nav></header>
+<main>
+<div class="row"><div><h1>Обзор инцидентов</h1><p>backend-service · Prometheus · последние 15 минут</p></div>
+<div class="row"><time id="stamp"></time><button id="refresh">↻ Обновить</button></div></div>
+<div id="error" role="alert"></div>
+<div class="grid" id="cards"></div>
+<section><div class="row"><h2>Правила Prometheus</h2><small>Выберите правило для диагностики</small></div><div id="rules"></div></section>
+<section><div class="row"><div><h2>История Alertmanager</h2><p id="source"></p></div>
+<select id="filter" aria-label="Статус в снимке"><option value="">Все события</option><option value="firing">Открытые</option><option value="resolved">Завершённые</option></select></div>
+<div id="events"></div></section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+el('chat').hidden = '{{ROLE}}' !== 'ops';
+const labels = {
+  ServiceDown:['Сбор метрик','up < 1','Проверьте доступность /metrics и отдельно состояние приложения.'],
+  HighLatency:['Задержка p95','p95 > 500 мс','Сопоставьте рост задержки с нагрузкой и последними развёртываниями.'],
+  HighErrorRate:['Доля ошибок','Ошибки > 5 %','Сгруппируйте ошибки по маршруту и сверьте их с журналом приложения.']
+};
+const states = {inactive:'Неактивно',pending:'Ожидание',firing:'Сработало',unknown:'Нет данных',
+  breach:'За порогом',within_limit:'В норме',resolved:'Завершено'};
+const utc = t => new Date(t).toISOString().slice(0,19).replace('T',' ')+' UTC';
+const badge = s => '<i class="'+s+'">'+states[s]+'</i>';
+function value(s){
+  if(s.value===null)return '—';
+  if(s.unit==='scrape')return s.value===1?'Доступен':'Недоступен';
+  return (s.unit==='ms'?s.value:s.value*100).toLocaleString('ru',{maximumFractionDigits:2})+(s.unit==='ms'?' мс':' %');
+}
+function chart(s){
+  const valid = s.trend.filter(Number.isFinite), max = Math.max(s.threshold,...valid);
+  const color = s.state==='breach'?'#d43e55':'#336bda';
+  const y = v => 56-50*v/max;
+  let line='', dots='';
+  s.trend.forEach((v,i)=>{
+    if(v===null)return;
+    const x=i*5;
+    line+=(Number.isFinite(s.trend[i-1])?'L':'M')+x+' '+y(v);
+    if(!Number.isFinite(s.trend[i+1]))dots+='<circle cx="'+x+'" cy="'+y(v)+'" r="3" fill="'+color+'"/>';
+  });
+  return '<svg aria-hidden="true" viewBox="-4 0 308 62" preserveAspectRatio="none">'+
+    '<path stroke="#9aa9bc" stroke-dasharray="4 4" d="M0 '+y(s.threshold)+'h300"/>'+
+    '<path d="'+line+'" stroke="'+color+'" stroke-width="2" fill="none"/>'+dots+'</svg>';
+}
+let rows=[];
+function events(){
+  const filter=el('filter').value;
+  el('events').innerHTML=rows.filter(r=>!filter||r.status===filter).map(r=>
+    '<div class="event row"><b>'+r.name+'</b><time>'+utc(r.starts_at)+(r.ends_at?' → '+utc(r.ends_at):'')+
+    '</time>'+badge(r.status)+'</div>').join('')||'<p>Нет событий для показа</p>';
+}
+function render({at,signals,history:h}){
+  el('stamp').textContent=utc(at*1000).slice(11);
+  el('cards').innerHTML=signals.map(s=>'<article><div class="row"><b>'+labels[s.name][0]+'</b>'+badge(s.state)+
+    '</div><strong>'+value(s)+'</strong>'+chart(s)+'<p class="row"><span>−15 мин</span><span>┄ порог '+labels[s.name][1]+'</span></p></article>').join('');
+  const open = new Set([...document.querySelectorAll('details[open]')].map(d=>d.id));
+  el('rules').innerHTML=signals.map(s=>'<details id="'+s.name+'" '+(open.has(s.name)?'open':'')+'><summary><b>'+s.name+
+    '</b><small>'+labels[s.name][1]+' · '+s.alert_for+'</small><span class="push">'+badge(s.alert)+'</span></summary><p>'+
+    labels[s.name][2]+' <a rel="noreferrer" href="https://github.com/KiaStinger/ops-agent-lab/blob/main/runbooks/'+s.name+
+    '.md">Инструкция</a><br>Последняя оценка · '+(s.evaluated?utc(s.evaluated):'нет данных')+'</p></details>').join('');
+  el('source').className=h.state;
+  el('source').textContent=h.state==='unknown'?'Снимок недоступен · выполните make dashboard-sync':
+    (h.state==='stale'?'Снимок устарел · выполните make dashboard-sync · ':'Снимок · ')+utc(h.at*1000)+' · до 50 эпизодов';
+  rows=h.items;
+  events();
+}
+async function refresh(){
+  if(el('refresh').disabled)return;
+  el('refresh').disabled=true;
+  try{
+    const response=await fetch('/api/dashboard',{signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error();
+    render(await response.json());
+    el('error').textContent='';
+  }catch{
+    el('error').textContent='Не удалось получить данные. Проверьте доступ к панели.';
+    rows=[];
+    for(const id of ['cards','events','source','rules','stamp'])el(id).textContent='';
+  }finally{el('refresh').disabled=false}
+}
+el('filter').onchange=events;
+el('refresh').onclick=refresh;
+refresh();
+setInterval(refresh,60000);
+</script>
+</html>

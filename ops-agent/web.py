@@ -11,6 +11,7 @@ Usage:
 
 from agent.providers import create_client
 import asyncio
+import dashboard
 import json
 import os
 import sys
@@ -70,6 +71,10 @@ async def lifespan(app: FastAPI):
     if not valid_password(password):
         raise RuntimeError("Set OPS_WEB_PASSWORD to 24–128 printable ASCII characters without spaces")
     _config = load_config()
+    viewer = os.getenv("OPS_DASHBOARD_PASSWORD", "")
+    if viewer and (viewer == password or not valid_password(viewer)):
+        raise RuntimeError("Use a distinct strong OPS_DASHBOARD_PASSWORD")
+    app.state.viewer = viewer
     app.state.password = password
     app.state.tickets = Tickets()
     app.state.reports = os.getenv("OPS_WEB_REPORTS") == "1"
@@ -97,6 +102,27 @@ def operator(request: Request, credentials=Depends(basic)):
     if not authenticated(credentials, app.state.password):
         raise HTTPException(401, headers={"WWW-Authenticate": 'Basic realm="Ops Lab"'})
     return origin
+
+
+def dashboard_user(request: Request, credentials=Depends(basic)):
+    if authenticated(credentials, app.state.viewer, "viewer"):
+        if not local_origin(request.scope, request.headers, required=False):
+            raise HTTPException(403)
+        return "viewer"
+    operator(request, credentials)
+    return "ops"
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard_page(role=Depends(dashboard_user)):
+    page = (BASE_DIR / "static" / "dashboard.html").read_text(encoding="utf-8")
+    return page.replace("{{ROLE}}", role)
+
+
+@app.get("/api/dashboard")
+def dashboard_data(role=Depends(dashboard_user)):
+    url = _config.get("prometheus", {}).get("url", "http://localhost:9090")
+    return dashboard.snapshot(url)
 
 
 @app.get("/", response_class=HTMLResponse)
