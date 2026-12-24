@@ -185,3 +185,47 @@ def test_viewer_password_is_distinct(server, monkeypatch):
         monkeypatch.setenv("OPS_DASHBOARD_PASSWORD", invalid)
         with pytest.raises(RuntimeError, match="OPS_DASHBOARD_PASSWORD"):
             asyncio.run(start())
+
+
+def test_episode_api(server, monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import closing
+    import dashboard
+    import deployments
+
+    path, db = tmp_path / "snapshot", tmp_path / "ledger"
+    monkeypatch.setattr(dashboard, "SNAPSHOT", path)
+    monkeypatch.setattr(deployments, "DEFAULT_DB", db)
+    monkeypatch.setenv("LOKI_URL", "http://127.0.0.1:0")
+    row = dict(name="HighLatency", starts_at="2024-01-01T00:00:00Z",
+               status="resolved", ends_at="2024-01-01T00:10:00Z")
+    dashboard.export([row], path, "private-project")
+    client = server.client
+    def route():
+        h = client.get("/api/dashboard", auth=server.viewer).json()["history"]
+        assert "private-project" not in json.dumps(h)
+        return "/api/dashboard/episodes/" + h["revision"] + "/"
+
+    url = route()
+    assert client.get(url+"0").status_code == 401
+    for i in ("-1", "1"):
+        assert client.get(url+i, auth=server.auth).status_code == 409
+    result = client.get(url+"0", auth=server.viewer)
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json()["logs"]["state"] == "unavailable"
+    assert result.json()["starts"]["state"] == "missing"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE starts (project, started, image, action)")
+        for project, minute in [("private-project", "01"), ("other", "02"), ("private-project", "10")]:
+            conn.execute("INSERT INTO starts VALUES (?, ?, ?, ?)",
+                         (project, f"2024-01-01T00:{minute}:00.000000+00:00", "private-image", "manual"))
+    result = client.get(url+"0", auth=server.auth)
+    assert "private" not in result.text and "manual" not in result.text
+    assert result.json()["starts"]["events"] == [
+        dict(at="2024-01-01T00:01:00+00:00", phase="during", changed=None)]
+    dashboard.export([dict(row, status="firing")], path, "private-project")
+    assert client.get(url+"0", auth=server.viewer).status_code == 409
+    db.write_text("broken")
+    result = client.get(route()+"0", auth=server.viewer).json()
+    assert result["logs"]["truncated"] and result["starts"]["state"] == "unavailable"

@@ -65,7 +65,6 @@ def summarize(payload, start, end):
 
 
 def correlate(record, project, url):
-    query = logql(project)
     start = timestamp(record["starts_at"])
     if record["status"] == "resolved":
         end = timestamp(record["ends_at"])
@@ -73,11 +72,16 @@ def correlate(record, project, url):
         end = datetime.now(timezone.utc).isoformat()
     else:
         raise ValueError("unknown episode state")
+    return log_window(record["name"], project, url, start, end)
+
+
+def log_window(name, project, url, start, end):
+    query = logql(project)
     lo, hi = ns(start), ns(end)
     if hi <= lo:
         raise ValueError("empty or reversed interval")
     params = {"query": query, "start": lo, "end": hi, "limit": LIMIT, "direction": "backward"}
-    report = {"alert": record["name"], "runbook": RUNBOOKS[record["name"]],
+    report = {"alert": name, "runbook": RUNBOOKS[name],
               "start": start, "end_exclusive": end, "logql": query, "limit": LIMIT}
     report["loki_path"] = "/loki/api/v1/query_range?" + urlencode(params)
     endpoint = url.rstrip("/") + report["loki_path"]

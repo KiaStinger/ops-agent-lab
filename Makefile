@@ -169,4 +169,5 @@ preview:  ## Simulate review of the lab slow profile without changing the backen
 
 .PHONY: dashboard-sync
 dashboard-sync:  ## Export sanitized receiver history for the local dashboard
-	@docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/dashboard.py
+	@project=$$(docker compose config --format json | python3 -c 'import sys,json; print(json.load(sys.stdin)["name"])') && \
+	docker compose exec -T receiver python -B receiver.py list | python3 ops-agent/dashboard.py "$$project"
