@@ -27,37 +27,37 @@ def approve(db, trial=True):
 
 def test_preview_is_not_permission(db):
     plan = approve(db, False)
-    assert db.claim(plan, OP, lambda: TARGET) == "not_approved"
-    assert db.claim(replace(plan, lab_trial=True), OP, lambda: TARGET) == "not_approved"
+    assert db.claim_fixture(plan, OP, lambda: TARGET) == "not_approved"
+    assert db.claim_fixture(replace(plan, lab_trial=True), OP, lambda: TARGET) == "not_approved"
     pending = db.request(OP, TARGET, lab_trial=True)
-    assert db.claim(pending, OP, lambda: TARGET) == "not_approved"
+    assert db.claim_fixture(pending, OP, lambda: TARGET) == "not_approved"
     assert db.review(pending, PEER, "reject", lambda: TARGET) == "rejected"
-    assert db.claim(pending, OP, lambda: TARGET) == "not_approved"
+    assert db.claim_fixture(pending, OP, lambda: TARGET) == "not_approved"
 
 
 def test_fresh_checks(db, monkeypatch):
     plan = approve(db)
-    assert db.claim(plan, PEER, lambda: TARGET) == "not_permitted"
-    assert db.claim(plan, Actor("other", "requester"), lambda: TARGET) == "not_permitted"
-    assert db.claim(replace(plan, new_rate="1"), OP, lambda: TARGET) == "not_approved"
-    assert db.claim(plan, OP, lambda: None) == "target_changed"
-    assert db.claim(plan, OP, lambda: TARGET) == "not_approved"
+    assert db.claim_fixture(plan, PEER, lambda: TARGET) == "not_permitted"
+    assert db.claim_fixture(plan, Actor("other", "requester"), lambda: TARGET) == "not_permitted"
+    assert db.claim_fixture(replace(plan, new_rate="1"), OP, lambda: TARGET) == "not_approved"
+    assert db.claim_fixture(plan, OP, lambda: None) == "target_changed"
+    assert db.claim_fixture(plan, OP, lambda: TARGET) == "not_approved"
     old, expired = approve(db), approve(db)
     monkeypatch.setattr("trial.time.time", lambda: expired.expires)
-    assert db.claim(expired, OP, lambda: TARGET) == "expired"
+    assert db.claim_fixture(expired, OP, lambda: TARGET) == "expired"
     monkeypatch.setattr(policy, "VERSION", "new")
-    assert db.claim(old, OP, lambda: TARGET) == "policy_changed"
+    assert db.claim_fixture(old, OP, lambda: TARGET) == "policy_changed"
 
 
 def test_race_and_uncertain_outcome(db):
     plan, other = approve(db), approve(db)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda _: db.claim(plan, OP, lambda: TARGET), range(2)))
+        results = list(pool.map(lambda _: db.claim_fixture(plan, OP, lambda: TARGET), range(2)))
     assert sorted(results) == ["applying", "not_approved"]
     reopened = TrialLedger(db.path)
-    assert reopened.claim(other, OP, lambda: TARGET) == "project_locked"
+    assert reopened.claim_fixture(other, OP, lambda: TARGET) == "project_locked"
     reopened.advance(plan, "applying", "manual_review")
-    assert reopened.claim(other, OP, lambda: TARGET) == "project_locked"
+    assert reopened.claim_fixture(other, OP, lambda: TARGET) == "project_locked"
     assert db.result(plan.request_id) == ("manual_review", None)
     with pytest.raises(ValueError):
         db.advance(plan, "manual_review", "applying")
@@ -77,7 +77,7 @@ def evidence(outcome):
 @pytest.mark.parametrize("result", ["unknown", "recovered", "still_high"])
 def test_outcome_and_history(db, monkeypatch, result):
     plan = approve(db)
-    assert db.claim(plan, OP, lambda: TARGET) == "applying"
+    assert db.claim_fixture(plan, OP, lambda: TARGET) == "applying"
     db.advance(plan, "applying", "verifying")
     monkeypatch.setattr("trial.time.time", lambda: 1311)
     report = evidence(result)
@@ -87,14 +87,14 @@ def test_outcome_and_history(db, monkeypatch, result):
         db.advance(plan, *states)
     reopened = TrialLedger(db.path)
     assert reopened.result(plan.request_id) == (states[-1], report)
-    assert reopened.claim(plan, OP, lambda: TARGET) == "not_approved"
+    assert reopened.claim_fixture(plan, OP, lambda: TARGET) == "not_approved"
     assert [r[2] for r in reopened.history(plan.request_id)] == [
         "pending", "approved_trial", "applying", "verifying", *states]
 
 
 def test_reject_wrong_evidence(db, monkeypatch):
     plan = approve(db)
-    assert db.claim(plan, OP, lambda: TARGET) == "applying"
+    assert db.claim_fixture(plan, OP, lambda: TARGET) == "applying"
     db.advance(plan, "applying", "verifying")
     monkeypatch.setattr("trial.time.time", lambda: 1311)
     good = evidence("recovered")
@@ -129,9 +129,9 @@ target = Target("lab", "container", "start", "0.4", "1200", "150")
 plan = db.request(op, target, lab_trial=True)
 db.review(plan, Actor("peer", "approver"), "approve", lambda: target)
 print(plan.request_id, flush=True)
-os._exit(17 if db.claim(plan, op, lambda: target) == "applying" else 1)
+os._exit(17 if db.claim_fixture(plan, op, lambda: target) == "applying" else 1)
 """, str(path)], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert result.returncode == 17
     db = TrialLedger(path)
     assert db.result(result.stdout.strip()) == ("applying", None)
-    assert db.claim(approve(db), OP, lambda: TARGET) == "project_locked"
+    assert db.claim_fixture(approve(db), OP, lambda: TARGET) == "project_locked"

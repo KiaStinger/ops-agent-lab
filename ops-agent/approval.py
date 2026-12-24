@@ -23,6 +23,9 @@ class Ledger:
                 CREATE TABLE IF NOT EXISTS requests (
                     id TEXT PRIMARY KEY, plan TEXT NOT NULL, status TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS peer_approvals (
+                    id TEXT PRIMARY KEY, plan TEXT NOT NULL, approver TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS audit (
                     seq INTEGER PRIMARY KEY, request_id TEXT NOT NULL, at INTEGER NOT NULL,
                     subject TEXT NOT NULL, outcome TEXT NOT NULL
@@ -67,6 +70,9 @@ class Ledger:
                     outcome = decide(plan, actor, decision, current, int(time.time()))
             if reauthorize is not None and reauthorize() != actor:
                 raise PermissionError
+            if outcome == "approved_trial" and reauthorize is not None:
+                db.execute("INSERT INTO peer_approvals VALUES (?, ?, ?)",
+                           (plan.request_id, encode(plan), actor.subject))
             if outcome in TERMINAL:
                 db.execute("UPDATE requests SET status=? WHERE id=?", (outcome, plan.request_id))
             db.execute("INSERT INTO audit VALUES (NULL, ?, ?, ?, ?)",
