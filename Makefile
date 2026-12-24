@@ -162,3 +162,7 @@ unit-status:  ## Read local ops-lab.service state and recent journal counts
 .PHONY: vm-diagnose
 vm-diagnose:  ## Combine the lab VM's HTTP, systemd and journal signals via Prometheus
 	@python3 ops-agent/vm_diagnose.py
+
+.PHONY: preview
+preview:  ## Simulate review of the lab slow profile without changing the backend
+	@python3 ops-agent/preview.py
