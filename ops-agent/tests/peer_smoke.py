@@ -7,10 +7,12 @@ import time
 from pathlib import Path
 
 from deployments import docker
-from latency_smoke import profile
+from approval_policy import Actor
+from latency import LIMIT, quality, sample
+from latency_smoke import SECONDS, URL, apply_profile, measure, profile
 from preview import observe
 from trial import TrialLedger
-from trial_review import ROOT, request
+from trial_review import ROOT, exclusive, request
 
 CLIENT = """
 import socket, sys
@@ -40,8 +42,9 @@ def run(folder):
     group = mapped("gid", os.getgid(), reverse=True)
     assert owner != peer
     image = docker("compose", "images", "-q", "backend-service")
-    target = profile("0.4", "1200")
-    project = target.project
+    project = observe().project
+    with exclusive(project):
+        target = profile("0.4", "1200")
 
     def grant(scope, first="requester"):
         policy.write_text(f"{project} {owner} {first}\n{scope} {peer} approver\n")
@@ -79,11 +82,37 @@ def run(folder):
         history = TrialLedger(ROOT / (project + ".sqlite3")).history(rid)
         assert [event[1:] for event in history[:2]] == [
             (f"uid-{owner}", "pending"), (f"uid-{peer}", "approved_trial")]
-        print("DISTINCT_PEER_APPROVAL_OK")
+        print("DISTINCT_PEER_APPROVAL_OK", flush=True)
+        actor = Actor(f"uid-{owner}", "requester")
+        grant(project + "-other")
+        with exclusive(project) as path:
+            db = TrialLedger(path)
+            revoked, _ = db.load(rid)
+            if db.claim(revoked, actor, observe, policy=policy) != "authorization_lost":
+                raise RuntimeError("revoked approval was not blocked")
+            assert observe() == target
+        grant(project)
+        assert request(endpoint, "show " + rid)["state"] == "authorization_lost"
+        fresh = request(endpoint, "propose")["request_id"]
+        assert second("approve " + fresh)["state"] == "approved_trial"
+        with exclusive(project) as path:
+            db = TrialLedger(path)
+            approved, _ = db.load(fresh)
+            before = measure()
+            baseline = sample(URL, before, SECONDS)
+            if quality(baseline, SECONDS) != "valid" or baseline["p95_ms"] <= LIMIT:
+                raise RuntimeError("expected baseline breach")
+            if db.claim(approved, actor, observe, policy=policy) != "applying":
+                raise RuntimeError("reservation refused")
+            if db.dispatch(approved, actor, observe, policy=policy) != "dispatching":
+                raise RuntimeError("dispatch refused")
+            state, report = apply_profile(db, approved, before, True, "dispatching")
+            assert state == "recovered", report
+            assert db.dispatch(approved, actor, observe, policy=policy) == "not_reserved"
+            print("PEER_REAUTH_RECOVERY_OK", report["before"]["p95_ms"], report["after"]["p95_ms"])
     finally:
         service.terminate()
         service.wait(timeout=10)
-        profile("0.08", "600")
 
 
 if __name__ == "__main__":

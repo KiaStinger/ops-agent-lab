@@ -61,12 +61,17 @@ def run(path, with_load):
     decision = db.review(plan, Actor("lab-peer", "approver"), "approve", recheck)
     if decision != "approved_trial":
         raise RuntimeError("trial not approved")
-    if db.claim(plan, requester, recheck) != "applying":
+    if db.claim_fixture(plan, requester, recheck) != "applying":
         raise RuntimeError("trial refused")
-    phase = "applying"
+    if observe() != target:
+        db.advance(plan, "applying", "manual_review")
+        raise RuntimeError("target drift")
+    return apply_profile(db, plan, before, with_load, "applying")
+
+
+def apply_profile(db, plan, before, with_load, phase):
+    target = plan.target
     try:
-        if observe() != target:
-            raise RuntimeError("target drift")
         applied = profile(plan.new_rate, plan.new_maximum)
         if not matches(applied, target, plan.new_rate, plan.new_maximum):
             raise RuntimeError("unexpected replacement")
@@ -94,8 +99,9 @@ def run(path, with_load):
     except Exception:
         db.advance(plan, phase, "manual_review")
         raise
-    reopened = TrialLedger(path)
-    assert reopened.claim(plan, requester, recheck) == "not_approved"
+    reopened = TrialLedger(db.path)
+    if not plan.requester.startswith("uid-"):
+        assert reopened.claim_fixture(plan, Actor(plan.requester, "requester"), recheck) == "not_approved"
     return reopened.result(plan.request_id)
 
 

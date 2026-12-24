@@ -27,7 +27,7 @@ def interrupt(state="applying"):
         op = Actor("tester", "requester")
         plan = db.request(op, SLOW, lab_trial=True)
         db.review(plan, Actor("peer", "approver"), "approve", lambda: SLOW)
-        assert db.claim(plan, op, lambda: SLOW) == "applying"
+        assert db.claim_fixture(plan, op, lambda: SLOW) == "applying"
         if state != "applying":
             db.advance(plan, "applying", "verifying")
         if state == "manual_review":

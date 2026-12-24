@@ -24,13 +24,14 @@ jobs:
           python -m coverage report --fail-under=100 approval_policy.py
           python -m coverage report --fail-under=100 review_access.py
           python -m coverage report --fail-under=100 web_access.py
+          python -m coverage report --fail-under=100 approval.py trial.py
       - run: make demo
       - run: make evaluate
       - run: docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint /bin/promtool prom/prometheus:v2.53.1 test rules alerts.test.yml
   compose:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:

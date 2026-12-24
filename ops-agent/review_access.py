@@ -72,3 +72,17 @@ def action_actor(path, project, uid, action, requester=None):
     if action == "approve" and grants.get((project, requester[4:])) != "requester":
         raise PermissionError
     return actor
+
+
+def execution_allowed(path, project, requester, peer):
+    """Match the local runner and the one recorded approver against fresh grants."""
+    if path is None or requester != f"uid-{os.getuid()}":
+        return False
+    if peer == requester or not re.fullmatch(r"uid-[0-9]+", peer):
+        return False
+    try:
+        grants = grants_from(path)
+    except (OSError, ValueError):
+        return False
+    return (grants.get((project, requester[4:])) == "requester"
+            and grants.get((project, peer[4:])) == "approver")

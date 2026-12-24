@@ -7,8 +7,10 @@ from contextlib import closing
 from approval import Ledger, encode
 from approval_policy import permit_trial
 from latency import LIMIT, quality
+from review_access import execution_allowed
 
 TRANSITIONS = {
+    "dispatching": {"verifying", "manual_review"},
     "applying": {"verifying", "manual_review"},
     "verifying": {"recovered", "rolling_back", "manual_review"},
     "rolling_back": {"rolled_back", "manual_review"},
@@ -49,7 +51,28 @@ class TrialLedger(Ledger):
                 DROP INDEX IF EXISTS active_trial;
             """)
 
-    def claim(self, plan, actor, observe):
+    @staticmethod
+    def _authorized(db, plan, policy):
+        approval = db.execute("SELECT plan,approver FROM peer_approvals WHERE id=?",
+                              (plan.request_id,)).fetchone()
+        rows = db.execute("SELECT subject FROM audit WHERE request_id=? AND outcome='approved_trial'",
+                          (plan.request_id,)).fetchall()
+        if not approval or approval[0] != encode(plan) or rows != [(approval[1],)]:
+            return False
+        return execution_allowed(policy, plan.target.project, plan.requester, approval[1])
+
+    def claim_fixture(self, plan, actor, observe):
+        """Synthetic lab identities cannot stand in for a Linux peer."""
+        if plan.requester.startswith("uid-"):
+            return "not_permitted"
+        return self._claim(plan, actor, observe, None)
+
+    def claim(self, plan, actor, observe, *, policy):
+        if policy is None or not plan.requester.startswith("uid-"):
+            return "not_permitted"
+        return self._claim(plan, actor, observe, policy)
+
+    def _claim(self, plan, actor, observe, policy):
         """Commit before any side effect. A crash leaves the project locked."""
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -57,6 +80,8 @@ class TrialLedger(Ledger):
             if row != (encode(plan), "approved_trial"):
                 return "not_approved"
             outcome = permit_trial(plan, actor, observe(), int(time.time()))
+            if outcome == "applying" and policy is not None and not self._authorized(db, plan, policy):
+                outcome = "authorization_lost"
             if outcome == "applying":
                 try:
                     db.execute("INSERT INTO trials VALUES (?, ?, ?, ?, NULL, NULL)",
@@ -69,7 +94,28 @@ class TrialLedger(Ledger):
                        (plan.request_id, int(time.time()), actor.subject, outcome))
             return outcome
 
+    def dispatch(self, plan, actor, observe, *, policy):
+        """Consume the reservation once, immediately before the lab adapter runs."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT plan FROM trials JOIN requests USING(id) "
+                             "WHERE id=? AND status='applying' AND state='applying'",
+                             (plan.request_id,)).fetchone()
+            if row != (encode(plan),) or actor.subject != plan.requester:
+                return "not_reserved"
+            outcome = permit_trial(plan, actor, observe(), int(time.time()))
+            if outcome == "applying":
+                outcome = "dispatching" if self._authorized(db, plan, policy) else "authorization_lost"
+            state = "dispatching" if outcome == "dispatching" else "manual_review"
+            db.execute("UPDATE trials SET state=? WHERE id=?", (state, plan.request_id))
+            db.execute("UPDATE requests SET status=? WHERE id=?", (state, plan.request_id))
+            db.execute("INSERT INTO audit VALUES (NULL, ?, ?, ?, ?)",
+                       (plan.request_id, int(time.time()), actor.subject, outcome))
+            return outcome
+
     def advance(self, plan, previous, state, evidence=None):
+        if plan.requester.startswith("uid-") and previous == "applying" and state != "manual_review":
+            raise ValueError("peer trial requires dispatch")
         if state not in TRANSITIONS.get(previous, set()):
             raise ValueError("invalid trial transition")
         verifying = previous == "verifying" and state != "manual_review"

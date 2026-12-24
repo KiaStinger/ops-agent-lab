@@ -33,7 +33,7 @@ if __name__ == "__main__":
             op = Actor("tester", "requester")
             plan = db.request(op, target, lab_trial=True)
             db.review(plan, Actor("peer", "approver"), "approve", observe)
-            if db.claim(plan, op, observe) == "applying":
+            if db.claim_fixture(plan, op, observe) == "applying":
                 os._exit(17)
             raise RuntimeError("claim failed")
     child = subprocess.run([sys.executable, __file__, "child"], timeout=120)
