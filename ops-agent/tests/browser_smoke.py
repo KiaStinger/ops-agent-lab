@@ -18,7 +18,7 @@ from webhook_smoke import send, wait_for
 
 
 @contextmanager
-def viewer(root):
+def viewer(root, prometheus=None):
     # Keep config, snapshot and start ledger separate from the operator's files.
     app = root / "ops-agent"
     app.mkdir()
@@ -28,7 +28,7 @@ def viewer(root):
     with socket.socket() as offline, socket.socket() as listener:
         offline.bind(("127.0.0.1", 0))  # reserved, no listener
         missing = f"http://127.0.0.1:{offline.getsockname()[1]}"
-        (app / "config.yaml").write_text(f"prometheus: {{url: {missing}}}\n")
+        (app / "config.yaml").write_text(f"prometheus: {{url: {prometheus or missing}}}\n")
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         listener.close()

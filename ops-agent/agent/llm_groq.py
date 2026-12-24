@@ -74,6 +74,7 @@ class GroqLLMClient:
         self.conversation_history: list[dict] = []
 
     def chat(self, user_message: str, tools: list) -> _Response:
+        checkpoint = len(self.conversation_history)
         self.conversation_history.append({"role": "user", "content": user_message})
         for attempt in range(3):
             try:
@@ -89,8 +90,7 @@ class GroqLLMClient:
                             "content": "Please call the appropriate tool using the function calling API.",
                         })
                         continue
-                    self.conversation_history.pop()  # remove nudge
-                    self.conversation_history.pop()  # remove original user message
+                    del self.conversation_history[checkpoint:]
                     return _Response(
                         stop_reason="end_turn",
                         content=[_Block(type="text", text=(

@@ -149,6 +149,23 @@ Python 3.11 и свободным портом 9093. Используй ново
 Если уведомление не пришло, проверь состояние receiver и alertmanager
 командой `docker compose ps` до очистки стенда.
 
+### Проверка восстановления ServiceDown
+
+В том же одноразовом окружении перед выходом из блока выше выполните
+следующие команды. Нужен исполняемый файл Prometheus 2.53.1 в PATH.
+
+```bash
+python3 -m venv .venv/backend
+.venv/backend/bin/python -m pip install -r backend-service/requirements.txt
+DISPOSABLE_LAB=1 BACKEND_PYTHON="$PWD/.venv/backend/bin/python" \
+  PROMETHEUS_BIN="$(command -v prometheus)" .venv/bin/python ops-agent/tests/recovery_smoke.py
+```
+
+Тест создаёт временную базу Prometheus, читает правила репозитория и останавливает
+только свой процесс backend. Запросы к /process продолжаются. Ожидается
+`inactive → firing → inactive`, значения up 1, 0, 1 и завершение исходного эпизода.
+Оценка выполняется каждые 5 секунд. В обычной конфигурации интервал равен минуте.
+
 ## Проверка
 
 ```bash
