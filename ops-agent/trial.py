@@ -44,8 +44,9 @@ class TrialLedger(Ledger):
                     id TEXT PRIMARY KEY, project TEXT NOT NULL, state TEXT NOT NULL,
                     claimed INTEGER NOT NULL, applied INTEGER, evidence TEXT
                 );
-                CREATE UNIQUE INDEX IF NOT EXISTS active_trial ON trials(project)
-                    WHERE state NOT IN ('recovered', 'rolled_back');
+                CREATE UNIQUE INDEX IF NOT EXISTS active_trial_v2 ON trials(project)
+                    WHERE state NOT IN ('recovered', 'rolled_back', 'reviewed');
+                DROP INDEX IF EXISTS active_trial;
             """)
 
     def claim(self, plan, actor, observe):

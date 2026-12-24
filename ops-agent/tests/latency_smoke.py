@@ -2,8 +2,6 @@
 import os
 import subprocess
 import time
-import tempfile
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.request import urlopen
@@ -11,6 +9,7 @@ from urllib.request import urlopen
 from approval_policy import Actor
 from preview import observe, recheck
 from trial import TrialLedger
+from trial_review import exclusive
 from latency import compare, quality, sample
 
 URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090")
@@ -103,8 +102,7 @@ def run(path, with_load):
 if __name__ == "__main__":
     if os.getenv("DISPOSABLE_LAB") != "1":
         raise SystemExit("Requires DISPOSABLE_LAB=1 on an isolated test stack")
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "trial.db"
+    with exclusive(observe().project) as path:
         profile("0.4", "1200")
         state, failed = run(path, False)
         assert state == "rolled_back" and failed["after"]["quality"] == "insufficient_traffic", failed
