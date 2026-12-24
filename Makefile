@@ -150,3 +150,7 @@ record-deployment:  ## Record the current backend start in the local ledger
 .PHONY: evaluate
 evaluate:  ## Score built-in synthetic triage cases offline
 	@python3 ops-agent/evaluate.py
+
+.PHONY: vm-status
+vm-status:  ## Read the single-guest Prometheus and HTTP probe signals
+	@python3 ops-agent/vm.py
