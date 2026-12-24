@@ -22,7 +22,7 @@ REPORT = "report_20251010_121212.html"
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     shutil.copytree(web.BASE_DIR / "static", tmp_path / "static")
-    (tmp_path / "config.yaml").write_text("llm:\n  provider: unavailable\n")
+    (tmp_path / "config.yaml").write_text("llm:\n  provider: unavailable\nprometheus: {url: http://127.0.0.1:0}\n")
     reports = tmp_path / "reports"
     reports.mkdir()
     (reports / REPORT).write_text("<p>local report</p>")
@@ -30,6 +30,8 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "BASE_DIR", tmp_path)
     password = secrets.token_urlsafe(32)
     monkeypatch.setenv("OPS_WEB_PASSWORD", password)
+    viewer = secrets.token_urlsafe(32)
+    monkeypatch.setenv("OPS_DASHBOARD_PASSWORD", viewer)
     monkeypatch.delenv("OPS_WEB_REPORTS", raising=False)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -45,7 +47,7 @@ def server(tmp_path, monkeypatch):
                 time.sleep(0.025)
             assert instance.started
             with httpx.Client(base_url=origin, trust_env=False) as client:
-                yield SimpleNamespace(client=client, origin=origin, auth=("ops", password),
+                yield SimpleNamespace(viewer=("viewer", viewer), client=client, origin=origin, auth=("ops", password),
                                       ws=f"ws://127.0.0.1:{port}/ws")
         finally:
             instance.should_exit = True
@@ -152,3 +154,34 @@ def test_provider_failure_is_local_and_sanitized(server, monkeypatch):
             ws.send('{"message":"local check"}')
             assert json.loads(ws.recv(timeout=8)) == {"type": "error", "text": "Agent task failed"}
             assert json.loads(ws.recv(timeout=3)) == {"type": "done"}
+
+
+def test_dashboard_read_only(server, monkeypatch):
+    c, auth = server.client, server.viewer
+    monkeypatch.setattr(web.app.state, "reports", True)
+    for route in ("/dashboard", "/api/dashboard"):
+        assert c.get(route).status_code == 401
+        assert c.get(route, auth=auth, headers={"Host": "other.invalid"}).status_code == 403
+        for user in [server.auth, auth]:
+            response = c.get(route, auth=user)
+            assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+            assert user[1] not in response.text
+            if route == "/api/dashboard":
+                assert len(response.json()["signals"]) == 3
+                assert all(s["alert"] == s["state"] == "unknown" for s in response.json()["signals"])
+    for route in ("/", "/reports/" + REPORT):
+        assert c.get(route, auth=auth).status_code == 401
+    assert c.post("/ws-ticket", auth=auth, headers={"Origin": server.origin}).status_code == 401
+    monkeypatch.setattr(web.app.state, "viewer", "")
+    assert c.get("/dashboard", auth=("viewer", "")).status_code == 401
+
+
+def test_viewer_password_is_distinct(server, monkeypatch):
+    async def start():
+        async with web.lifespan(web.app):
+            pytest.fail()
+
+    for invalid in ("short", server.auth[1]):
+        monkeypatch.setenv("OPS_DASHBOARD_PASSWORD", invalid)
+        with pytest.raises(RuntimeError, match="OPS_DASHBOARD_PASSWORD"):
+            asyncio.run(start())
